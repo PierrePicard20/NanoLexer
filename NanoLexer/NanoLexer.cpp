@@ -413,14 +413,10 @@ namespace NanoLexer
 					assert(iter != contexts.end());
 					auto pushedContext = iter->second;
 					currentContext->addPushContext(id, pushedContext.get());
-					if (currentContextName != mainContextName)
-					{
-						if (!expr.second.matchCode.empty())
-						{
-							id2OnMatchCode.emplace(id, expr.second.matchCode);
-						}
-					}
 				}
+				// main-context actions are emitted in lex(), the other ones in their context method
+				if (currentContextName != mainContextName && expr.second.hasMatchCode)
+					id2OnMatchCode.emplace(id, expr.second.matchCode);
 				id++;
 			}
 			declarations += currentContext->declareToCpp();

@@ -12,7 +12,7 @@
 
 **Lexeme**: a unit of text matched by a main-context rule and reported by the lexer.
 
-**Action**: code run when a rule matches, in any context. In the main context, an action may return a value to the caller of the lexer.
+**Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.
 
 **Default action**: the action run for a main-context lexeme whose rule has no action of its own.
 
