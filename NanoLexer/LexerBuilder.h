@@ -63,9 +63,8 @@ namespace RegularExpression
         inline const std::vector<std::pair<PositionSet, State*>>& getTransitions() const { return m_transitions; }
         inline const PositionSet& getPositions() const { return m_positions; }
 
-        bool HasNextStateAsAcceptState() const;
         bool IsRecursiveState() const;
-        std::string toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withNoread, bool withOnFailure) const;
+        std::string toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const;
     };
 
     class LexerContext

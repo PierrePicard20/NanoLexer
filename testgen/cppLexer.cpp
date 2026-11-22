@@ -41,8 +41,8 @@ void genCppLexer()
 
         lexGen.newContext("Comment");
         lexGen.addExpression("[^\\*]+");
-        lexGen.addExpression("\\*[^\\/]");
-        lexGen.addExpression("\\*\\/")->setPopAction();
+        lexGen.addExpression("\\*+[^\\*\\/]");     // stars followed by any character but '*' or '/'
+        lexGen.addExpression("\\*+\\/")->setPopAction();
 
         lexGen.generateLexer();
         lexGen.generateFiles("cpp", outputPath);

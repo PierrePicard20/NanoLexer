@@ -251,10 +251,11 @@ namespace RegularExpression
         }
         else
         {
+            // c is the last character of the match: the next match starts with the next character
             if (onMatch.empty())
-                scode << "goto " << ((GetId() == 0) ? "state0;" : "state0_noread;");
+                scode << "goto state0;";
             else
-                scode << "{" << onMatch << "goto " << ((GetId() == 0) ? "state0" : "state0_noread") << ";}";
+                scode << "{" << onMatch << "goto state0;}";
         }
     }
 
@@ -269,18 +270,7 @@ namespace RegularExpression
         return false;
     }
 
-    bool State::HasNextStateAsAcceptState() const
-    {
-        for (const auto& transition : getTransitions())
-        {
-            const auto* nextState = transition.second;
-            if (nextState->getIdLexAccepted() >= 0)
-                return true;
-        }
-        return false;
-    }
-
-    std::string State::toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withNoread, bool withOnFailure) const
+    std::string State::toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const
     {
         std::ostringstream scode;
         int indent = 2;
@@ -297,7 +287,7 @@ namespace RegularExpression
         {
             INDENT; scode << "accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
         }
-        if ((IsRecursiveState()||(!isMainContext && HasNextStateAsAcceptState())) && (GetId() == 0))
+        if ((IsRecursiveState() || withState0) && (GetId() == 0))
         {
             INDENT; scode << "int c;" << std::endl;
             indent--;
@@ -559,7 +549,7 @@ namespace RegularExpression
                     }
                     else
                     {
-                        changed = state->replace(oldState, newState);
+                        changed |= state->replace(oldState, newState);
                         iter++;
                     }
                 }
@@ -604,12 +594,34 @@ namespace RegularExpression
         int cpt = 0;
         auto isMainContext = (m_pops.size() == 0);
 
+        // Labels of state 0 targeted by the code of a sub context: state0 after a match that does not pop (the next match
+        // starts with the next character), state0_noread when the character just read does not continue the match of an
+        // accepting state and starts the next match.
+        bool withState0 = false;
+        bool withNoread = false;
+        if (!isMainContext)
+        {
+            for (const auto* state : getStates())
+            {
+                auto idLex = state->getIdLexAccepted();
+                if ((idLex >= 0) && state->getTransitions().size() && (m_pops.find(idLex) == m_pops.end()))
+                    (state->GetId() == 0 ? withState0 : withNoread) = true;
+                for (const auto& transition : state->getTransitions())
+                {
+                    const auto* nextState = transition.second;
+                    auto nextIdLex = nextState->getIdLexAccepted();
+                    if (nextState->getTransitions().empty() && (nextIdLex >= 0) && (m_pops.find(nextIdLex) == m_pops.end()))
+                        withState0 = true;
+                }
+            }
+        }
+
         INDENT; scode << "bool " << m_name << "(){" << std::endl; indent++;
         for (auto* state : getStates())
         {
             if (state->getTransitions().size())
             {
-                scode << state->toCpp(m_pops, m_mapPush, id2OnMatchCode, m_lexemeCount>m_pops.size(), onFailure.size()>0);
+                scode << state->toCpp(m_pops, m_mapPush, id2OnMatchCode, withState0, withNoread, onFailure.size()>0);
                 cpt++;
             }
         }

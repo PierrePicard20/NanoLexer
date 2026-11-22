@@ -27,9 +27,9 @@ void genCMultilineCommentLexer()
         lexGen.newContext("Comment");               // context 'Comment' purpose is to specifically match the rest of a multiline C comment
         lexGen.addExpression("\\n|(\\r\\n)")
             ->addOnMatchCode("line++; row = 1; nbCharToSubstract = getMatchLength();");
-        lexGen.addExpression("[^\\*\\r\\n]+");      // match any character but '*' or new line
-        lexGen.addExpression("\\*[^\\/\\r\\n]");    // match '*' followed by any character but '/' or new line
-        lexGen.addExpression("\\*\\/")              // match the closing pattern of the comment ('*/') => pop the context and return to the main one
+        lexGen.addExpression("[^\\*\\r\\n]+");       // match any character but '*' or new line
+        lexGen.addExpression("\\*+[^\\*\\/\\r\\n]"); // match at least 1 '*' followed by any character but '*', '/' or new line
+        lexGen.addExpression("\\*+\\/")              // match the closing pattern of the comment ('*/') => pop the context and return to the main one
             ->setPopAction();
 
         lexGen.generateLexer();

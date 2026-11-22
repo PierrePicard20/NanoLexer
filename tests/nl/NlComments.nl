@@ -10,8 +10,8 @@
 %context Comment
 \n|(\r\n)
 [^\*\r\n]+
-\*[^\/\r\n]
-\*\/        %pop
+\*+[^\*\/\r\n]
+\*+\/       %pop
 <<UNKNOWN>>                 { failures++; }
 %%
     int line = 1, row = 1;

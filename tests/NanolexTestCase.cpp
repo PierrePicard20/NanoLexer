@@ -109,7 +109,7 @@ TEST(NanolexTest, TypedLexerSkipsUnknownTextWithoutUnknownAction) {
 // NlComments.nl describes the same lexer as testgen/cMultilineCommentLexer.cpp, rule for rule (without the action of
 // the new line rule of context Comment, dropped by the library), plus a failure action in context Comment.
 TEST(NanolexTest, CommentsLexerMatchesTestgenVersion) {
-    for (const std::string text : { "/*test*/", "/*test", "a\n/* x\r\n * y **/b\n", "/* a *\n */", "/**/ /*/", "" })
+    for (const std::string text : { "/*test*/", "/*test", "a\n/* x\r\n * y **/b\n", "/* a *\n */", "/**/ /*/", "/***/ /* a **b ***/", "" })
     {
         auto expected = lexAll<CommentsLexer<std::istringstream>>(text);
         ASSERT_FALSE(text.size() && expected.empty());
