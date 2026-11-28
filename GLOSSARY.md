@@ -20,4 +20,12 @@
 
 **Unknown text**: input that matches no rule of the current context. Not an error: the lexer reports or skips it as described. Distinct from an error, which is a defect of the lexer or of its description.
 
+**Unknown recovery**: how the lexer goes on after unknown text in the main context. *Skip attempt* (default): everything the failed attempt read is one unknown lexeme, the effects of the actions run meanwhile are kept. *Skip one char*: the unknown lexeme is one character, the lexer state is restored and lexing restarts at the next character.
+
+**Lexer state**: the copyable part of a generated lexer that actions see and modify: the length read so far in the current lexeme plus the user data declared with `%state`. Saved at each accept of the main context; a rollback restores the saved lexer state, undoing the effects of the actions run since.
+
+**Rollback**: returning to the last accept of the main context when it read further without a longer match, by restoring the saved lexer state.
+
+**Reserved word**: a name used by the generated lexer (e.g. `nbRead`, `get`, context method names) that description code should not use. nanolex warns when it finds one; the library does not check.
+
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
