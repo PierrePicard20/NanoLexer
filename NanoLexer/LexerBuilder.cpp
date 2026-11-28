@@ -235,7 +235,11 @@ namespace RegularExpression
             }
             else
             {
-                scode << "if (" << iterCtx->second->getName() << "()) goto state0; else " << (withOnFailure ? " goto fail;" : " return false;");
+                // the action of the pushing rule runs only once the pushed context has returned successfully
+                if (onMatch.empty())
+                    scode << "if (" << iterCtx->second->getName() << "()) goto state0; else " << (withOnFailure ? " goto fail;" : " return false;");
+                else
+                    scode << "if (" << iterCtx->second->getName() << "()){" << onMatch << "goto state0;} else " << (withOnFailure ? " goto fail;" : " return false;");
             }
         }
         else if (isMainContext)

@@ -49,6 +49,8 @@ int main(int argc, char* argv[])
 	auto description = NanoLexer::readDescription(text.str(), input);
 	for (const auto& error : description.errors)
 		std::cerr << error << std::endl;
+	for (const auto& warning : description.warnings)	// warnings do not change the exit code
+		std::cerr << warning << std::endl;
 	if (!description.generator)
 		return 1;
 

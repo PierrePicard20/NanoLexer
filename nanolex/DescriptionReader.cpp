@@ -211,6 +211,19 @@ namespace NanoLexer
 			return std::string::npos;
 		}
 
+		// True when 'code' contains the whole word 'return'. Comments and string literals are not skipped.
+		bool containsReturn(const std::string& code)
+		{
+			const std::string word = "return";
+			for (auto pos = code.find(word); pos != std::string::npos; pos = code.find(word, pos + 1))
+			{
+				auto end = pos + word.size();
+				if ((pos == 0 || !isIdentifierChar(code[pos - 1])) && (end == code.size() || !isIdentifierChar(code[end])))
+					return true;
+			}
+			return false;
+		}
+
 		// Regex errors of a rule end with " in expression '<internal name>'": the line identifies the rule better.
 		std::string withoutExpressionName(const std::string& message)
 		{
@@ -461,9 +474,13 @@ namespace NanoLexer
 		else if (contexts[0].rules.empty() && errors.empty())
 			errors.push_back({ 0, (contexts.size() > 1) ? "no rule in the main context" : "no rule in the rules section" });
 		bool parsed = errors.empty();	// an empty context may come from a faulty rule
+		std::vector<LocatedError> warnings;
+		const std::string returnWarningSuffix = " contains 'return'; only main-context actions return a value";
 		for (const auto& context : contexts)
 		{
 			bool isMain = !context.line;
+			if (!isMain && context.unknownLine && containsReturn(context.unknownAction))
+				warnings.push_back({ context.unknownLine, "<<UNKNOWN>> action of %context '" + context.name + "'" + returnWarningSuffix });
 			if (!isMain && context.valid && context.rules.empty() && parsed)
 				errors.push_back({ context.line, "no rule in %context '" + context.name + "'" });
 			for (const auto& rule : context.rules)
@@ -473,9 +490,8 @@ namespace NanoLexer
 				if (!rule.pushedContext.empty() && std::none_of(contexts.begin(), contexts.end(), [&](const Context& c) {
 						return c.line && c.valid && c.name == rule.pushedContext; }))
 					errors.push_back({ rule.line, "unknown context '" + rule.pushedContext + "' in %push" });
-				if (!isMain && rule.hasAction && rule.pushedContext.empty())
-					errors.push_back({ rule.line, "action on a rule of %context '" + context.name + "' without %push is not supported yet, "
-						"it would be dropped (see .scratch/subcontext-actions/issues/01-subcontext-actions-dropped.md)" });
+				if (!isMain && rule.hasAction && containsReturn(rule.action))
+					warnings.push_back({ rule.line, "action on a rule of %context '" + context.name + "'" + returnWarningSuffix });
 			}
 		}
 		if (typeLine && !eofLine)
@@ -562,6 +578,10 @@ namespace NanoLexer
 		Description description;
 		for (const auto& error : errors)
 			description.errors.push_back(formatError(fileName, error.line, error.message));
+		// the <<UNKNOWN>> line of a context may be before or after its rules
+		std::stable_sort(warnings.begin(), warnings.end(), [](const LocatedError& a, const LocatedError& b) { return a.line < b.line; });
+		for (const auto& warning : warnings)
+			description.warnings.push_back(formatError(fileName, warning.line, "warning: " + warning.message));
 		if (description.errors.empty())
 			description.generator = std::move(generator);
 		return description;

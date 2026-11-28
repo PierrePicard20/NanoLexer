@@ -27,6 +27,7 @@ TEST(CppLexerTest, TestKeywordsAndIds) {
                                                         , {Lexer::Lexeme::identifier_, "hello"} };
     checkLexemes<Lexer, Lexer::Lexeme>(text, expectedLexemes);
 }
+
 // Stars just before the closing '/' belong to the end of the comment: "**/" and "***/" close it, and the character
 // that ends a match inside the comment is not matched again.
 TEST(CppLexerTest, StarsBeforeClosingSlashCloseTheComment) {

@@ -9,12 +9,44 @@
 #include <NlTypedSkipLexer.h>
 #include <CommentsLexer.h>
 #include <NlCommentsLexer.h>
+#include <NlNestedPushLexer.h>
 #include "checkLexemes.h"
+#include <chrono>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <random>
 
 using namespace NanoLexer;
 
 namespace
 {
+    std::string readText(const std::filesystem::path& file)
+    {
+        std::ifstream stream(file, std::ios::binary);
+        std::ostringstream text;
+        text << stream.rdbuf();
+        return text.str();
+    }
+
+    // Runs the nanolex CLI on 'description' (written as <dir>/<name>.nl) with the output in 'dir'; 'stderrText'
+    // receives what it prints on stderr. Returns its exit code.
+    int runNanolex(const std::filesystem::path& dir, const std::string& name, const std::string& description, std::string& stderrText)
+    {
+        std::filesystem::remove_all(dir);
+        std::filesystem::create_directories(dir);
+        auto nlFile = dir / (name + ".nl");
+        std::ofstream(nlFile, std::ios::binary) << description;
+        auto errFile = dir / "stderr.txt";
+        std::string command = "\"" NANOLEX_EXE "\" \"" + nlFile.string() + "\" -o \"" + dir.string() + "\" 2> \"" + errFile.string() + "\"";
+#ifdef _WIN32
+        command = "\"" + command + "\"";    // cmd /c strips the outer quotes
+#endif
+        int status = std::system(command.c_str());
+        stderrText = readText(errFile);
+        return status;
+    }
+
     // Lexes the whole text and returns each lexeme (as its enum value) with its match string.
     template <typename Lexer>
     std::vector<std::pair<int, std::string>> lexAll(const std::string& str)
@@ -106,8 +138,8 @@ TEST(NanolexTest, TypedLexerSkipsUnknownTextWithoutUnknownAction) {
     ASSERT_EQ(-1, lexer.lex());
 }
 
-// NlComments.nl describes the same lexer as testgen/cMultilineCommentLexer.cpp, rule for rule (without the action of
-// the new line rule of context Comment, dropped by the library), plus a failure action in context Comment.
+// NlComments.nl describes the same lexer as testgen/cMultilineCommentLexer.cpp, rule for rule, plus a failure action in
+// context Comment.
 TEST(NanolexTest, CommentsLexerMatchesTestgenVersion) {
     for (const std::string text : { "/*test*/", "/*test", "a\n/* x\r\n * y **/b\n", "/* a *\n */", "/**/ /*/", "/***/ /* a **b ***/", "" })
     {
@@ -133,4 +165,58 @@ TEST(NanolexTest, ContextUnknownActionRunsOnContextFailure) {
     NlCommentsLexer<std::istringstream> lexer(text);
     ASSERT_EQ(NlCommentsLexer<std::istringstream>::Lexeme::unknown_, lexer.lex());
     ASSERT_EQ(1, lexer.failures);
+}
+
+// NlNestedPush.nl: the action of a pushing rule of a pushed context runs after the pushed context pops, and sees the
+// text of the lexeme up to the end of the pop; the action of the %pop rule runs too.
+TEST(NanolexTest, PushingRuleActionOfPushedContextRunsAfterPop) {
+    using Lexer = NlNestedPushLexer<std::istringstream>;
+    std::istringstream text("ab/* x \"cd\" y \"\" */");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex());
+    ASSERT_EQ("/* x \"cd\" y \"\" */", lexer.getMatchString());
+    ASSERT_EQ((std::vector<std::string>{ "/* x \"cd\"", "/* x \"cd\" y \"\"" }), lexer.strings);
+    ASSERT_EQ(1, lexer.closed);
+    ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+}
+
+// NlNestedPush.nl: when the pushed context fails (new line in a string), the action of the pushing rule does not run.
+TEST(NanolexTest, PushingRuleActionOfPushedContextDoesNotRunOnFailure) {
+    using Lexer = NlNestedPushLexer<std::istringstream>;
+    std::istringstream text("/* \"ab\ncd\" */");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex());
+    ASSERT_TRUE(lexer.strings.empty());
+    ASSERT_EQ(0, lexer.closed);
+}
+
+// NlComments.nl: the action of the new line rule of %context Comment counts the lines inside a multiline comment.
+TEST(NanolexTest, CommentsLineAndRowAreTrackedThroughMultilineComment) {
+    using Lexer = NlCommentsLexer<std::istringstream>;
+    std::istringstream text("/* x\r\n y\n z */\n/**/");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
+    ASSERT_EQ(3, lexer.line);
+    ASSERT_EQ(6, lexer.row);     // after " z */"
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex());
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
+    ASSERT_EQ(4, lexer.line);
+    ASSERT_EQ(5, lexer.row);     // after "/**/"
+    ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+}
+
+// The nanolex CLI prints the warnings on stderr, still generates the lexer and exits with 0 when there is no error.
+TEST(NanolexTest, CliPrintsWarningsAndSucceeds) {
+    // unique folder, so that parallel runs do not collide
+    auto dir = std::filesystem::temp_directory_path() / ("nanolex_cli_warning_" + std::to_string(std::random_device{}()) + "_"
+                                                         + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliWarning", "%%\na %push C\n%context C\nb %pop { return; }\n", stderrText);
+    ASSERT_EQ(0, status) << stderrText;
+    auto expected = (dir / "NlCliWarning.nl").string() + "(4): warning: action on a rule of %context 'C' contains 'return'; "
+                    "only main-context actions return a value";
+    ASSERT_NE(std::string::npos, stderrText.find(expected)) << stderrText;
+    ASSERT_TRUE(std::filesystem::exists(dir / "NlCliWarningLexer.h"));
+    std::filesystem::remove_all(dir);
 }

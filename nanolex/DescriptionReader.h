@@ -15,6 +15,10 @@ namespace NanoLexer
 
 		// Errors sorted by line, each formatted by formatError().
 		std::vector<std::string> errors;
+
+		// Warnings sorted by line, formatted like the errors with a "warning: " prefix. They do not prevent the
+		// generator from being created.
+		std::vector<std::string> warnings;
 	};
 
 	// Reads the content of a description file. 'fileName' is used in error messages and, without %name,

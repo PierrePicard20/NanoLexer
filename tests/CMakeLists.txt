@@ -53,6 +53,7 @@ set (NL_LEXERS
 	NlTyped
 	NlTypedSkip
 	NlComments
+	NlNestedPush
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
@@ -68,6 +69,9 @@ endforeach ()
 
 add_executable(tests ${SRCS} ${HEADERS} ${GEN_HEADERS} ${NL_HEADERS})
 target_include_directories(tests PRIVATE ${GEN_DIR})
+# the nanolex CLI tests run the executable
+add_dependencies(tests nanolex)
+target_compile_definitions(tests PRIVATE NANOLEX_EXE="$<TARGET_FILE:nanolex>")
 target_link_libraries(tests NanoLexer nanolex_reader GTest::gtest_main)
 add_test(NAME tests
 		 COMMAND $<TARGET_FILE:tests>

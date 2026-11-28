@@ -17,6 +17,11 @@ namespace
         return readDescription(text, "test.nl").errors;
     }
 
+    std::vector<std::string> warningsOf(const std::string& text)
+    {
+        return readDescription(text, "test.nl").warnings;
+    }
+
     // Action of the n-th rule (1-based) of a description without errors; "<none>" when the rule has no action.
     std::string actionOf(const std::string& text, int n)
     {
@@ -331,12 +336,10 @@ TEST(DescriptionReaderTest, ContextDeclarationErrorsAreLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(1): unknown directive '%context'" }, errorsOf("%context C\n%%\na\n"));
 }
 
-TEST(DescriptionReaderTest, ActionOnNonPushingContextRuleIsLocated) {
-    std::string message = "action on a rule of %context 'C' without %push is not supported yet, it would be dropped "
-                          "(see .scratch/subcontext-actions/issues/01-subcontext-actions-dropped.md)";
-    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message }, errorsOf("%%\na %push C\n%context C\nb { x++; }\nc %pop\n"));
-    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message }, errorsOf("%%\na %push C\n%context C\nb %pop {\n}\n"));
-    // an action on a pushing rule of a %context section is kept
+// an action is accepted on any rule of a %context section: plain, %pop and %push rules
+TEST(DescriptionReaderTest, ActionOnContextRuleIsAccepted) {
+    ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\na %push C\n%context C\nb { x++; }\nc %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\na %push C\n%context C\nb %pop {\n}\n"));
     ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\na %push C\n%context C\nb %push D { x++; }\nc %pop\n%context D\nd %pop\n"));
 }
 
@@ -349,4 +352,43 @@ TEST(DescriptionReaderTest, ContextDirectiveErrorsAreLocated) {
               errorsOf("%%\na %push C\n%context C\n<<UNKNOWN>> {}\n<<UNKNOWN>> {}\nb %pop\n"));
     // one <<UNKNOWN>> per context
     ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\na %push C\n<<UNKNOWN>> {}\n%context C\n<<UNKNOWN>> {}\nb %pop\n"));
+}
+
+// only a main-context action may return a value: 'return' in an action of a %context section warns, at the rule line
+TEST(DescriptionReaderTest, ReturnInContextRuleActionWarns) {
+    std::string message = "warning: action on a rule of %context 'Comment' contains 'return'; only main-context actions return a value";
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message },
+              warningsOf("%%\na %push Comment\n%context Comment\nb { return 1; }\nc %pop\n"));
+    // the rule line, not the line of the 'return', for a multiline action; also on %pop and %push rules
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(4): " + message, "test.nl(7): " + message, "test.nl(8): " + message }),
+              warningsOf("%%\na %push Comment\n%context Comment\nb {\n  x++;\n  return; }\nc %pop {return;}\nd %push D { if (x) return; }\n%context D\ne %pop\n"));
+    // at the very start or end of the code
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message },
+              warningsOf("%%\na %push Comment\n%context Comment\nb { x; return}\nc %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message },
+              warningsOf("%%\na %push Comment\n%context Comment\nb {return;}\nc %pop\n"));
+    // in a comment or a string too (accepted false positive)
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + message },
+              warningsOf("%%\na %push Comment\n%context Comment\nb { /* return */ }\nc %pop\n"));
+}
+
+TEST(DescriptionReaderTest, ReturnInContextUnknownActionWarns) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(5): warning: <<UNKNOWN>> action of %context 'Comment' contains 'return'; only main-context actions return a value" },
+              warningsOf("%%\na %push Comment\n%context Comment\nb %pop\n<<UNKNOWN>> { return; }\n"));
+}
+
+TEST(DescriptionReaderTest, ReturnAsPartOfAWordDoesNotWarn) {
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%%\na %push C\n%context C\nb { returned++; return_code = 1; noreturn(); x = return2; }\nc %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%%\na %push C\n%context C\nb { _return = 2return; }\nc %pop\n"));
+}
+
+TEST(DescriptionReaderTest, ReturnInMainContextActionDoesNotWarn) {
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%%\na %push C { return accepted; }\nb { return accepted; }\n<<UNKNOWN>> { return; }\n%context C\nc %pop\n"));
+}
+
+TEST(DescriptionReaderTest, DescriptionWithOnlyWarningsYieldsGenerator) {
+    auto description = readDescription("%%\na %push C\n%context C\nb %pop { return; }\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(1u, description.warnings.size());
+    ASSERT_TRUE(description.generator);
 }

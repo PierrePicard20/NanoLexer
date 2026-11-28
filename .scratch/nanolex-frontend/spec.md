@@ -82,7 +82,7 @@ Newline     \n|(\r\n)
 34. As a lexer author, I want the text consumed from a push to the matching pop to be part of the lexeme that pushed, so that a multiline comment or a string is one lexeme.
 35. As a lexer author, I want the action of a pushing main-context rule to run after the pushed context has popped, so that `getMatchString()` holds the whole lexeme.
 36. As a lexer author, I want `<<UNKNOWN>>` inside a `%context` section to define what happens when that context fails to match, so that I can handle e.g. invalid characters in a string.
-37. As a lexer author, I want an action on a non-pushing sub-context rule to be rejected with a clear error, so that I don't get a lexer that silently drops my code (until the sub-context action bug is fixed).
+37. As a lexer author, I want an action on any rule of a `%context` section to be emitted and run when that rule matches, so that I can e.g. count lines inside a multiline comment. I also want a warning when such an action contains `return`, because only a main-context action returns a value. (Until `.scratch/subcontext-actions/issues/01-subcontext-actions-dropped.md` was fixed, these actions were rejected with an error.)
 38. As a lexer author, I want an unknown context name in `%push`, a `%pop` in the main context, or a duplicate `%context` to be reported as an error, so that context mistakes are caught at generation time.
 39. As a lexer author, I want the user code section copied at the end of the lexer class, in a public section, so that I can add fields and accessors used by my actions.
 40. As a lexer author, I want every error reported as `file.nl(line): message`, so that I can jump to it from Visual Studio.
@@ -144,11 +144,12 @@ Rule names are not written in the description file; the reader generates interna
 - Two new skeleton placeholders, empty when unused:
   - `$(Prologue)`, after the standard includes and before the namespace;
   - `$(Members)`, at the very end of the class after a `public:` label.
-- Sub-context actions keep today's behaviour (only emitted for pushing rules). The reader rejects an action on a non-pushing sub-context rule with an error referencing the sub-context actions issue.
+- Sub-context actions: the action of any rule of a `%context` section is emitted in its context method and runs as soon as the rule matches. For a `%push` rule, it runs only after the pushed context returns successfully. The reader accepts these actions and warns when one contains `return` (see Errors). This was fixed by `.scratch/subcontext-actions/issues/01-subcontext-actions-dropped.md`; before that fix, the reader rejected an action on a non-pushing sub-context rule with an error.
 
 **Errors**
 
 - All errors (reader, regex parser, `generateLexer`, `generateFiles`) are printed as `file.nl(line): message` (MSVC format); errors with no attributable line use `file.nl: message`. Exit status is non-zero on any error.
+- Warnings: the reader returns them in `Description::warnings`, next to `Description::errors`. They use the same location format with a `warning: ` prefix, e.g. `file.nl(4): warning: action on a rule of %context 'Comment' contains 'return'; only main-context actions return a value`. The only warning today is a whole-word `return` in a rule action or `<<UNKNOWN>>` action of a `%context` section, located at the line of the rule or of `<<UNKNOWN>>`. Comments and strings in the code are not parsed, so a `return` there also warns. Warnings never block generation: the generator is still produced, `nanolex` prints the warnings on stderr and exits with 0 when there is no error.
 
 **Build and install**
 
@@ -164,14 +165,14 @@ A good test exercises external behaviour only: given a description file, the lex
 
 Seams (agreed during design):
 
-1. **Reader → `LexerGenerator`**: feed `.nl` text to the reader in-process and compare `getDebugString()` with that of an equivalent `LexerGenerator` built by hand. Also assert located error messages (`file.nl(line): ...`) for malformed input: unknown context, `%pop` in main, duplicate context, missing `<<EOF>>` with `%type`, action on a non-pushing sub-context rule, unterminated action, bad regex. Prior art: `LexerFixture` / `LexerTestCase.cpp`.
+1. **Reader → `LexerGenerator`**: feed `.nl` text to the reader in-process and compare `getDebugString()` with that of an equivalent `LexerGenerator` built by hand. Also assert located error messages (`file.nl(line): ...`) for malformed input: unknown context, `%pop` in main, duplicate context, missing `<<EOF>>` with `%type`, unterminated action, bad regex. Also assert located warnings (`return` in a sub-context action). Prior art: `LexerFixture` / `LexerTestCase.cpp`.
 2. **End to end (`nanolex` → generated header → `lex()`)**: rewrite `cMultilineCommentLexer` and `arithmeticLexer` as `.nl` files, generate them with `nanolex` through an `add_custom_command(OUTPUT ...)` in `tests/CMakeLists.txt` modelled on the `testgen` rule, and assert token sequences with `checkLexemes`, comparing with the existing `testgen` versions. Add cases for `%type` with returning actions, ignored lexemes, `%default`, `<<EOF>>` and `<<UNKNOWN>>`. Prior art: `CommentLexerTestCase`, `ArithmeticLexerTestCase`, `checkLexemes.h`.
 
 The existing DFA-structure tests and generated-lexer tests must keep passing after the `lex()` rename, with only the call site changed; they cover the "unchanged behaviour without return type" stories.
 
 ## Out of Scope
 
-- Fixing the dropped sub-context actions and the deferred-lambda design: `.scratch/subcontext-actions/issues/01-subcontext-actions-dropped.md` and `02-deferred-action-match-snapshot.md`.
+- Deferred sub-context actions and match snapshots: `.scratch/subcontext-actions/issues/02-deferred-action-match-snapshot.md`. The dropped sub-context actions were fixed later by `01-subcontext-actions-dropped.md`.
 - Lex's `|` action, `BEGIN`, start conditions (`%x`, `%s`, `<SC>` prefixes), `yytext`/`yyleng`/`ECHO` aliases, `REJECT`, `yymore`, trailing context (`r/s`).
 - `<<EOF>>` in sub-contexts.
 - Non-C++ skeletons; GCC/Clang support of the tool beyond what the library already offers.
