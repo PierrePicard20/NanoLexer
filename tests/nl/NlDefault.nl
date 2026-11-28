@@ -1,6 +1,6 @@
 %name NlDefault
 %%
 [a-z]+
-[0-9]+          { return accepted; }
+[0-9]+          { return getAcceptedLexeme(); }
 " "             {}
-%default        { if (getMatchString() != "skip") return accepted; }
+%default        { if (getMatchString() != "skip") return getAcceptedLexeme(); }

@@ -21,6 +21,15 @@ namespace NanoLexer
 			, push		// push a new context
 		};
 
+		// How the generated lexer goes on after unknown text in the main context (text matching no expression).
+		enum class UnknownRecovery
+		{
+			SkipAttempt		// default: everything the failed attempt read is one unknown lexeme, the effects of the
+							// actions run meanwhile are kept
+			, SkipOneChar	// the unknown lexeme is one character, the lexer state is restored and lexing restarts at
+							// the next character
+		};
+
 		// class Expression contains all information related to a regular expression and for its parsing
 		class Expression
 		{
@@ -115,14 +124,29 @@ namespace NanoLexer
 		// the actions). Replace the placeholder $(Members) in the skeleton file.
 		void addMembers(const std::string& code);
 
+		// Add members to the lexer state, the nested struct State of the generated lexer: the user data modified by
+		// the actions. Every action, in any context, runs as a member of State and sees them unqualified; lexer-side
+		// code (members added by addPublicMembers(), addMembers()...) reaches them through 'current'
+		// (e.g. 'return current.line;'). The state is copied at each accept of the main context and restored on
+		// rollback: State must stay copy-assignable, and copying these members must be correct and cheap enough.
+		// Replace the placeholder $(StateMembers) in the skeleton file.
+		void addStateMembers(const std::string& code);
+
+		// Set how the generated lexer goes on after unknown text in the main context (default: SkipAttempt).
+		void setUnknownRecovery(UnknownRecovery recovery);
+
+		inline const std::string& getStateMembers() const { return stateMembers; }
+		inline UnknownRecovery getUnknownRecovery() const { return unknownRecovery; }
 		inline const std::string& getPrologue() const { return prologue; }
 		inline const std::string& getMembers() const { return members; }
 
-		// Add initialization statements in the ctor of the generated lexer class.
+		// Add initialization statements run by the ctor of the generated lexer class, as a member of its state (see
+		// addStateMembers()).
 		// Replace the placeholder $(OnCreate) in the skeleton file.
 		void addOnCreate(const std::string& code);
 
-		// Add initialization statements in the method lex() of the generated lexer class, before each lexeme is matched.
+		// Add initialization statements run by the method lex() of the generated lexer class, before each lexeme is matched,
+		// as a member of its state (see addStateMembers()).
 		// Replace the placeholder $(OnStartLex) in the skeleton file.
 		void addOnStartLex(const std::string& code);
 
@@ -175,6 +199,8 @@ namespace NanoLexer
 		std::string privateMembers;
 		std::string prologue;
 		std::string members;
+		std::string stateMembers;
+		UnknownRecovery unknownRecovery;
 		std::string onCreate;
 		std::string onStartLex;
 		std::string defaultOnMatch;

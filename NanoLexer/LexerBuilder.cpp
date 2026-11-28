@@ -227,11 +227,11 @@ namespace RegularExpression
             }
             else if (isMainContext)
             {
-                scode << "if (" << iterCtx->second->getName() << "()){ accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
+                scode << "if (" << iterCtx->second->getName() << "()){ lexer->accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
                 if (withOnFailure)
-                    scode << "{if (accepted != Lexeme::unknown_) return true; goto fail;}";
+                    scode << "{if (lexemeFound()) return true; goto fail;}";
                 else
-                    scode << " return (accepted != Lexeme::unknown_);";
+                    scode << " return lexemeFound();";
             }
             else
             {
@@ -244,7 +244,7 @@ namespace RegularExpression
         }
         else if (isMainContext)
         {
-            scode << "accept((Lexeme)" << nextState->getIdLexAccepted() << ");" << " return true;";
+            scode << "lexer->accept((Lexeme)" << nextState->getIdLexAccepted() << ");" << " return true;";
         }
         else if (mustReturn)
         {
@@ -289,7 +289,7 @@ namespace RegularExpression
         indent++;
         if ((getIdLexAccepted() >= 0) && isMainContext)
         {
-            INDENT; scode << "accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
+            INDENT; scode << "lexer->accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
         }
         if ((IsRecursiveState() || withState0) && (GetId() == 0))
         {
@@ -439,11 +439,11 @@ namespace RegularExpression
         {
             if (withOnFailure)
             {
-                INDENT; scode << "if (accepted!=Lexeme::unknown_) return true; goto fail;" << std::endl;
+                INDENT; scode << "if (lexemeFound()) return true; goto fail;" << std::endl;
             }
             else
             {
-                INDENT; scode << "return (accepted!=Lexeme::unknown_);" << std::endl;
+                INDENT; scode << "return lexemeFound();" << std::endl;
             }
         }
         return scode.str();
@@ -636,20 +636,20 @@ namespace RegularExpression
             indent++;
             INDENT; scode << "if (nbRead==0){" << std::endl;
             indent++;
-            INDENT; scode << "accept(Lexeme::eof_);" << std::endl;
+            INDENT; scode << "lexer->accept(Lexeme::eof_);" << std::endl;
             INDENT; scode << "return true;" << std::endl;
             indent--;
             INDENT; scode << "}" << std::endl;
             if (onFailure.size())
             {
-                INDENT; scode << "if (accepted!=Lexeme::unknown_)" << std::endl;
+                INDENT; scode << "if (lexemeFound())" << std::endl;
                 indent++;
                 INDENT; scode << "return true;" << std::endl;
                 indent--;
             }
             else
             {
-                INDENT; scode << "return (accepted!=Lexeme::unknown_);" << std::endl;
+                INDENT; scode << "return lexemeFound();" << std::endl;
             }
             indent--;
         }

@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-NanoLexer is a C++17 library that generates small, human-readable C++ lexers from regular expressions. Users write a small "generator" program against `NanoLexer::LexerGenerator` (`include/NanoLexer.h`), which emits a header-only lexer template class (e.g. `ArithmeticLexer.h`). The generated header has no dependency on the library.
+NanoLexer is a C++20 library that generates small, human-readable C++ lexers from regular expressions. Users write a small "generator" program against `NanoLexer::LexerGenerator` (`include/NanoLexer.h`), which emits a header-only lexer template class (e.g. `ArithmeticLexer.h`). The generated header has no dependency on the library.
 
 Primary target is MSVC on Windows; GCC/Clang support is not finished (sources use backslash includes like `<gtest\gtest.h>` and Windows-specific paths).
 

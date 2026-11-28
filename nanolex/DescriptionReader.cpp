@@ -14,6 +14,13 @@ namespace NanoLexer
 			std::string text;
 		};
 
+		// A piece of text and its offset in the text containing it.
+		struct TextAt
+		{
+			std::size_t offset;
+			std::string text;
+		};
+
 		struct Macro
 		{
 			int line;
@@ -224,6 +231,27 @@ namespace NanoLexer
 			return false;
 		}
 
+		// Positions of the first occurrence of each word of 'words' found in 'code' as a whole identifier, sorted by
+		// position. Comments and string literals are not skipped.
+		std::vector<TextAt> findWords(const std::string& code, const std::vector<std::string>& words)
+		{
+			std::vector<TextAt> found;
+			for (const auto& word : words)
+			{
+				for (auto pos = code.find(word); pos != std::string::npos; pos = code.find(word, pos + 1))
+				{
+					auto end = pos + word.size();
+					if ((pos == 0 || !isIdentifierChar(code[pos - 1])) && (end == code.size() || !isIdentifierChar(code[end])))
+					{
+						found.push_back({ pos, word });
+						break;
+					}
+				}
+			}
+			std::sort(found.begin(), found.end(), [](const TextAt& a, const TextAt& b) { return a.offset < b.offset; });
+			return found;
+		}
+
 		// Regex errors of a rule end with " in expression '<internal name>'": the line identifies the rule better.
 		std::string withoutExpressionName(const std::string& message)
 		{
@@ -253,6 +281,7 @@ namespace NanoLexer
 		std::size_t current = 0;	// index of the context receiving the rules
 		std::string prologue;	// content of the %{ ... %} blocks
 		std::string userCode;
+		std::size_t userCodeOffset = 0;	// offset of the user code section in 'joined'
 		int defaultLine = 0;
 		std::string defaultAction;
 		int typeLine = 0;
@@ -260,6 +289,9 @@ namespace NanoLexer
 		int eofLine = 0;
 		std::string eofAction;
 		std::size_t eofContext = 0;	// context of the <<EOF>> action, only allowed in the main context
+		std::vector<TextAt> stateBlocks;	// content of the %state blocks, at their offset in 'joined'
+		int recoveryLine = 0;
+		auto recovery = LexerGenerator::UnknownRecovery::SkipAttempt;
 
 		// actions may span several lines: they are scanned in the whole text, its lines joined by '\n'
 		auto lines = splitLines(text);
@@ -273,12 +305,13 @@ namespace NanoLexer
 
 		// Reads the action whose '{' is at 'column' of line 'index' into 'code'. 'index' becomes the line of the
 		// closing '}', or the last line when the action is not terminated.
-		auto readAction = [&](std::size_t& index, std::size_t column, std::string& code) {
+		// 'what' names the block in the error messages ("action", "%state block").
+		auto readBlock = [&](std::size_t& index, std::size_t column, std::string& code, const std::string& what) {
 			auto open = lineStarts[index] + column;
 			auto close = actionEnd(joined, open);
 			if (close == std::string::npos)
 			{
-				errors.push_back({ lines[index].number, "unterminated action, missing '}'" });
+				errors.push_back({ lines[index].number, "unterminated " + what + ", missing '}'" });
 				index = lines.size() - 1;
 				return false;
 			}
@@ -287,10 +320,13 @@ namespace NanoLexer
 			auto rest = trim(lines[index].text.substr(close + 1 - lineStarts[index]));
 			if (!rest.empty())
 			{
-				errors.push_back({ lines[index].number, "unexpected text after the action: '" + rest + "'" });
+				errors.push_back({ lines[index].number, "unexpected text after the " + what + ": '" + rest + "'" });
 				return false;
 			}
 			return true;
+		};
+		auto readAction = [&](std::size_t& index, std::size_t column, std::string& code) {
+			return readBlock(index, column, code, "action");
 		};
 
 		// Reads the action of 'what', a directive declared at most once ("%default", "<<EOF>>"...), expected after
@@ -320,6 +356,8 @@ namespace NanoLexer
 			const auto& [number, line] = lines[index];
 			if (section == Section::userCode)
 			{
+				if (userCode.empty())
+					userCodeOffset = lineStarts[index];
 				userCode += line + "\n";
 				continue;
 			}
@@ -362,6 +400,34 @@ namespace NanoLexer
 					{
 						lexerName = argument;
 						nameLine = number;
+					}
+				}
+				else if (section == Section::definitions && directive == "%state")
+				{
+					auto brace = line.find_first_not_of(" \t", directive.size());
+					std::string code;
+					if (brace == std::string::npos || line[brace] != '{')
+						errors.push_back({ number, "%state expects a block '{ ... }'" });
+					else
+					{
+						auto offset = lineStarts[index] + brace + 1;
+						if (readBlock(index, brace, code, "%state block"))
+							stateBlocks.push_back({ offset, code });
+					}
+				}
+				else if (section == Section::definitions && directive == "%recovery")
+				{
+					if (recoveryLine)
+						errors.push_back({ number, "duplicate %recovery, already declared at line " + std::to_string(recoveryLine) });
+					else
+					{
+						recoveryLine = number;
+						if (argument == "attempt")
+							recovery = LexerGenerator::UnknownRecovery::SkipAttempt;
+						else if (argument == "char")
+							recovery = LexerGenerator::UnknownRecovery::SkipOneChar;
+						else
+							errors.push_back({ number, "invalid %recovery '" + argument + "', expected 'attempt' or 'char'" });
 					}
 				}
 				else if (section == Section::rules && directive == "%default")
@@ -476,11 +542,44 @@ namespace NanoLexer
 		bool parsed = errors.empty();	// an empty context may come from a faulty rule
 		std::vector<LocatedError> warnings;
 		const std::string returnWarningSuffix = " contains 'return'; only main-context actions return a value";
+
+		// Names used by the generated lexer, that description code should not use: the members of its state, the
+		// methods running the actions, and in the user code section (lexer-side code) the states themselves.
+		std::vector<std::string> reservedWords{ "nbRead", "lexer", "get", "main_context", "onMatch", "onStartLex", "onCreate", "lexemeFound" };
+		for (const auto& context : contexts)
+			if (context.line && context.valid && std::find(reservedWords.begin(), reservedWords.end(), context.name) == reservedWords.end())
+				reservedWords.push_back(context.name);
+		auto userCodeReservedWords = reservedWords;
+		userCodeReservedWords.insert(userCodeReservedWords.end(), { "current", "saved" });
+		auto reservedWarning = [](const std::string& word) { return "'" + word + "' is a reserved word"; };
+		// an action warns at the line of its rule
+		auto checkAction = [&](int line, const std::string& code) {
+			for (const auto& word : findWords(code, reservedWords))
+				warnings.push_back({ line, reservedWarning(word.text) });
+		};
+		// other code warns at the line of each word
+		auto checkCode = [&](const TextAt& code, const std::vector<std::string>& words) {
+			for (const auto& word : findWords(code.text, words))
+			{
+				auto index = std::upper_bound(lineStarts.begin(), lineStarts.end(), code.offset + word.offset) - lineStarts.begin() - 1;
+				warnings.push_back({ lines[index].number, reservedWarning(word.text) });
+			}
+		};
+		if (defaultLine)
+			checkAction(defaultLine, defaultAction);
+		if (eofLine)
+			checkAction(eofLine, eofAction);
+		for (const auto& block : stateBlocks)
+			checkCode(block, reservedWords);
+		checkCode({ userCodeOffset, userCode }, userCodeReservedWords);
+
 		for (const auto& context : contexts)
 		{
 			bool isMain = !context.line;
 			if (!isMain && context.unknownLine && containsReturn(context.unknownAction))
 				warnings.push_back({ context.unknownLine, "<<UNKNOWN>> action of %context '" + context.name + "'" + returnWarningSuffix });
+			if (context.unknownLine)
+				checkAction(context.unknownLine, context.unknownAction);
 			if (!isMain && context.valid && context.rules.empty() && parsed)
 				errors.push_back({ context.line, "no rule in %context '" + context.name + "'" });
 			for (const auto& rule : context.rules)
@@ -492,6 +591,8 @@ namespace NanoLexer
 					errors.push_back({ rule.line, "unknown context '" + rule.pushedContext + "' in %push" });
 				if (!isMain && rule.hasAction && containsReturn(rule.action))
 					warnings.push_back({ rule.line, "action on a rule of %context '" + context.name + "'" + returnWarningSuffix });
+				if (rule.hasAction)
+					checkAction(rule.line, rule.action);
 			}
 		}
 		if (typeLine && !eofLine)
@@ -567,6 +668,11 @@ namespace NanoLexer
 				locate(eofLine, [&] { generator->addOnEof(eofAction); });	// error outside the main context
 		}
 		generator->addPrologue(prologue);
+		std::string stateMembers;
+		for (const auto& block : stateBlocks)
+			stateMembers += block.text + "\n";
+		generator->addStateMembers(stateMembers);
+		generator->setUnknownRecovery(recovery);
 		if (userCode.find_first_not_of(" \t\n") != std::string::npos)
 			generator->addMembers(userCode);
 

@@ -4,18 +4,18 @@
 // This program uses NanoLexer to generate a lexer for arithmetic expressions.
 // It produces a header file `ArithmeticLexer.h` in the `generated/` subdirectory.
 //
-// The generated header exposes a template class ArithmeticLexer<Stream> that
+// The generated header exposes a template class ArithmeticLexer<String> that
 // can be instantiated directly in any downstream project to tokenize input.
 //
 // Usage of the generated lexer (once generated):
 //
 //   #include "generated/ArithmeticLexer.h"
-//   #include <sstream>
+//   #include <string>
 //
-//   std::istringstream input("3.14 + 2 * (x - 1)");
-//   NanoLexer::ArithmeticLexer<std::istringstream> lexer(input);
+//   std::string input = "3.14 + 2 * (x - 1)";   // must outlive the lexer
+//   NanoLexer::ArithmeticLexer<std::string> lexer(input);
 //
-//   NanoLexer::ArithmeticLexer<std::istringstream>::Lexeme tok;
+//   NanoLexer::ArithmeticLexer<std::string>::Lexeme tok;
 //   while ((tok = lexer.lex()) != decltype(tok)::eof_)
 //       std::cout << lexer.getLexemeName(tok) << " : " << lexer.getMatchString() << "\n";
 

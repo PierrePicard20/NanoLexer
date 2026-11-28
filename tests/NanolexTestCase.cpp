@@ -51,7 +51,7 @@ namespace
     template <typename Lexer>
     std::vector<std::pair<int, std::string>> lexAll(const std::string& str)
     {
-        std::istringstream text(str);
+        std::string text(str);
         Lexer lexer(text);
         std::vector<std::pair<int, std::string>> lexemes;
         for (int lex = (int)lexer.lex(); lex != (int)Lexer::Lexeme::eof_; lex = (int)lexer.lex())
@@ -64,15 +64,25 @@ namespace
 TEST(NanolexTest, ArithmeticLexerMatchesTestgenVersion) {
     for (const std::string text : { "0123", "0.000", "01.001", "a + b*(12.5 - c)/d", "x\t=  42 ?", "1.", "" })
     {
-        auto expected = lexAll<ArithmeticLexer<std::istringstream>>(text);
+        auto expected = lexAll<ArithmeticLexer<std::string>>(text);
         ASSERT_FALSE(text.size() && expected.empty());
-        ASSERT_EQ(expected, lexAll<NlArithmeticLexer<std::istringstream>>(text)) << "text: " << text;
+        ASSERT_EQ(expected, lexAll<NlArithmeticLexer<std::string>>(text)) << "text: " << text;
     }
+}
+
+// The quotes of the verbatim patterns of NlArithmetic.nl are escaped in getLexemeExpression().
+TEST(NanolexTest, LexemeExpressionKeepsQuotesOfVerbatimPattern) {
+    using Lexer = NlArithmeticLexer<std::string>;
+    std::string text;
+    Lexer lexer(text);
+    ASSERT_STREQ("\"+\"", lexer.getLexemeExpression(Lexer::Lexeme::_lexeme_3_));
+    ASSERT_STREQ("\")\"", lexer.getLexemeExpression(Lexer::Lexeme::_lexeme_8_));
+    ASSERT_STREQ("[a-zA-Z]+", lexer.getLexemeExpression(Lexer::Lexeme::_lexeme_1_));
 }
 
 // NlWords.nl has no %name: the lexer is named after the file.
 TEST(NanolexTest, LexerNamedAfterFileBaseName) {
-    using Lexer = NlWordsLexer<std::istringstream>;
+    using Lexer = NlWordsLexer<std::string>;
     std::vector<Token<Lexer::Lexeme>> expectedLexemes = {
         {Lexer::Lexeme::_lexeme_1_, "ab"}, {Lexer::Lexeme::_lexeme_2_, " "}, {Lexer::Lexeme::_lexeme_1_, "cd"} };
     checkLexemes<Lexer, Lexer::Lexeme>("ab cd", expectedLexemes);
@@ -80,7 +90,7 @@ TEST(NanolexTest, LexerNamedAfterFileBaseName) {
 
 // NlActions.nl: the blank rule has an action without return, the number rule returns only for non-zero numbers.
 TEST(NanolexTest, LexemesWithNonReturningActionAreIgnored) {
-    using Lexer = NlActionsLexer<std::istringstream>;
+    using Lexer = NlActionsLexer<std::string>;
     std::vector<Token<Lexer::Lexeme>> expectedLexemes = {
         {Lexer::Lexeme::_lexeme_2_, "ab"}, {Lexer::Lexeme::_lexeme_3_, "12"}, {Lexer::Lexeme::_lexeme_2_, "cd"} };
     checkLexemes<Lexer, Lexer::Lexeme>("  ab 12\t0 \r\ncd\n", expectedLexemes);
@@ -89,7 +99,7 @@ TEST(NanolexTest, LexemesWithNonReturningActionAreIgnored) {
 
 // NlDefault.nl: the action-less word rule runs %default, which ignores "skip"; the number rule has its own action.
 TEST(NanolexTest, ActionLessRulesRunDefaultAction) {
-    using Lexer = NlDefaultLexer<std::istringstream>;
+    using Lexer = NlDefaultLexer<std::string>;
     std::vector<Token<Lexer::Lexeme>> expectedLexemes = {
         {Lexer::Lexeme::_lexeme_1_, "abc"}, {Lexer::Lexeme::_lexeme_2_, "12"}, {Lexer::Lexeme::_lexeme_1_, "skipped"} };
     checkLexemes<Lexer, Lexer::Lexeme>("abc skip 12 skipped skip", expectedLexemes);
@@ -98,41 +108,41 @@ TEST(NanolexTest, ActionLessRulesRunDefaultAction) {
 // NlUserCode.nl: NlUserCodeWord is declared in %{ %}; the fields and getLine() come from the user code section and
 // are updated by the actions.
 TEST(NanolexTest, PrologueAndUserCodeAreUsableByActions) {
-    using Lexer = NlUserCodeLexer<std::istringstream>;
-    std::istringstream text("ab cd\n\nef");
+    using Lexer = NlUserCodeLexer<std::string>;
+    std::string text("ab cd\n\nef");
     Lexer lexer(text);
     while (lexer.lex() != Lexer::Lexeme::eof_)
         ;
     ASSERT_EQ(3, lexer.getLine());
-    ASSERT_EQ(3u, lexer.words.size());
-    ASSERT_EQ("cd", lexer.words[1].text);
-    ASSERT_EQ(1, lexer.words[1].line);
-    ASSERT_EQ("ef", lexer.words[2].text);
-    ASSERT_EQ(3, lexer.words[2].line);
+    ASSERT_EQ(3u, lexer.getWords().size());
+    ASSERT_EQ("cd", lexer.getWords()[1].text);
+    ASSERT_EQ(1, lexer.getWords()[1].line);
+    ASSERT_EQ("ef", lexer.getWords()[2].text);
+    ASSERT_EQ(3, lexer.getWords()[2].line);
 }
 
 // NlTyped.nl: lex() returns NlTypedToken, declared in %{ %}; the blank rule runs the non-returning %default.
 TEST(NanolexTest, TypedLexerReturnsTokensEofAndUnknown) {
-    std::istringstream text("ab 12 ?! cd\n");
-    NlTypedLexer<std::istringstream> lexer(text);
+    std::string text("ab 12 ?! cd\n");
+    NlTypedLexer<std::string> lexer(text);
     std::vector<std::pair<NlTypedKind, std::string>> expected = { {NlTypedKind::word, "ab"}, {NlTypedKind::number, "12"},
-        {NlTypedKind::unknown, "?!"}, {NlTypedKind::word, "cd"}, {NlTypedKind::end, ""} };
+        {NlTypedKind::unknown, "?"}, {NlTypedKind::unknown, "!"}, {NlTypedKind::word, "cd"}, {NlTypedKind::end, ""} };
     for (const auto& [kind, str] : expected)
     {
         auto token = lexer.lex();
         ASSERT_EQ(kind, token.kind) << "expected: " << str;
         ASSERT_EQ(str, token.text);
     }
-    ASSERT_EQ(4, lexer.blanks);
+    ASSERT_EQ(4, lexer.getBlanks());
     // end of input never reaches the non-returning %default: lex() returns the <<EOF>> token again
     ASSERT_EQ(NlTypedKind::end, lexer.lex().kind);
-    ASSERT_EQ(4, lexer.blanks);
+    ASSERT_EQ(4, lexer.getBlanks());
 }
 
 // NlTypedSkip.nl: with %type and no <<UNKNOWN>>, unknown text is skipped.
 TEST(NanolexTest, TypedLexerSkipsUnknownTextWithoutUnknownAction) {
-    std::istringstream text("ab ?? cde!");
-    NlTypedSkipLexer<std::istringstream> lexer(text);
+    std::string text("ab ?? cde!");
+    NlTypedSkipLexer<std::string> lexer(text);
     ASSERT_EQ(2, lexer.lex());
     ASSERT_EQ(3, lexer.lex());
     ASSERT_EQ(-1, lexer.lex());
@@ -143,66 +153,66 @@ TEST(NanolexTest, TypedLexerSkipsUnknownTextWithoutUnknownAction) {
 TEST(NanolexTest, CommentsLexerMatchesTestgenVersion) {
     for (const std::string text : { "/*test*/", "/*test", "a\n/* x\r\n * y **/b\n", "/* a *\n */", "/**/ /*/", "/***/ /* a **b ***/", "" })
     {
-        auto expected = lexAll<CommentsLexer<std::istringstream>>(text);
+        auto expected = lexAll<CommentsLexer<std::string>>(text);
         ASSERT_FALSE(text.size() && expected.empty());
-        ASSERT_EQ(expected, lexAll<NlCommentsLexer<std::istringstream>>(text)) << "text: " << text;
+        ASSERT_EQ(expected, lexAll<NlCommentsLexer<std::string>>(text)) << "text: " << text;
     }
 }
 
 // NlComments.nl: the action of the pushing rule runs after the pop, so getMatchString() holds the whole comment.
 TEST(NanolexTest, PushingRuleActionSeesTheWholeLexeme) {
-    std::istringstream text("a/* x\n y */b/**/");
-    NlCommentsLexer<std::istringstream> lexer(text);
-    while (lexer.lex() != NlCommentsLexer<std::istringstream>::Lexeme::eof_)
+    std::string text("a/* x\n y */b/**/");
+    NlCommentsLexer<std::string> lexer(text);
+    while (lexer.lex() != NlCommentsLexer<std::string>::Lexeme::eof_)
         ;
-    ASSERT_EQ((std::vector<std::string>{ "/* x\n y */", "/**/" }), lexer.comments);
-    ASSERT_EQ(0, lexer.failures);
+    ASSERT_EQ((std::vector<std::string>{ "/* x\n y */", "/**/" }), lexer.getComments());
+    ASSERT_EQ(0, lexer.getFailures());
 }
 
 // NlComments.nl: <<UNKNOWN>> in %context Comment runs when the context fails to match.
 TEST(NanolexTest, ContextUnknownActionRunsOnContextFailure) {
-    std::istringstream text("/* a *\n */");
-    NlCommentsLexer<std::istringstream> lexer(text);
-    ASSERT_EQ(NlCommentsLexer<std::istringstream>::Lexeme::unknown_, lexer.lex());
-    ASSERT_EQ(1, lexer.failures);
+    std::string text("/* a *\n */");
+    NlCommentsLexer<std::string> lexer(text);
+    ASSERT_EQ(NlCommentsLexer<std::string>::Lexeme::unknown_, lexer.lex());
+    ASSERT_EQ(1, lexer.getFailures());
 }
 
 // NlNestedPush.nl: the action of a pushing rule of a pushed context runs after the pushed context pops, and sees the
 // text of the lexeme up to the end of the pop; the action of the %pop rule runs too.
 TEST(NanolexTest, PushingRuleActionOfPushedContextRunsAfterPop) {
-    using Lexer = NlNestedPushLexer<std::istringstream>;
-    std::istringstream text("ab/* x \"cd\" y \"\" */");
+    using Lexer = NlNestedPushLexer<std::string>;
+    std::string text("ab/* x \"cd\" y \"\" */");
     Lexer lexer(text);
     ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
     ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex());
     ASSERT_EQ("/* x \"cd\" y \"\" */", lexer.getMatchString());
-    ASSERT_EQ((std::vector<std::string>{ "/* x \"cd\"", "/* x \"cd\" y \"\"" }), lexer.strings);
-    ASSERT_EQ(1, lexer.closed);
+    ASSERT_EQ((std::vector<std::string>{ "/* x \"cd\"", "/* x \"cd\" y \"\"" }), lexer.getStrings());
+    ASSERT_EQ(1, lexer.getClosed());
     ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
 }
 
 // NlNestedPush.nl: when the pushed context fails (new line in a string), the action of the pushing rule does not run.
 TEST(NanolexTest, PushingRuleActionOfPushedContextDoesNotRunOnFailure) {
-    using Lexer = NlNestedPushLexer<std::istringstream>;
-    std::istringstream text("/* \"ab\ncd\" */");
+    using Lexer = NlNestedPushLexer<std::string>;
+    std::string text("/* \"ab\ncd\" */");
     Lexer lexer(text);
     ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex());
-    ASSERT_TRUE(lexer.strings.empty());
-    ASSERT_EQ(0, lexer.closed);
+    ASSERT_TRUE(lexer.getStrings().empty());
+    ASSERT_EQ(0, lexer.getClosed());
 }
 
 // NlComments.nl: the action of the new line rule of %context Comment counts the lines inside a multiline comment.
 TEST(NanolexTest, CommentsLineAndRowAreTrackedThroughMultilineComment) {
-    using Lexer = NlCommentsLexer<std::istringstream>;
-    std::istringstream text("/* x\r\n y\n z */\n/**/");
+    using Lexer = NlCommentsLexer<std::string>;
+    std::string text("/* x\r\n y\n z */\n/**/");
     Lexer lexer(text);
     ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
-    ASSERT_EQ(3, lexer.line);
-    ASSERT_EQ(6, lexer.row);     // after " z */"
+    ASSERT_EQ(3, lexer.getLine());
+    ASSERT_EQ(6, lexer.getRow());     // after " z */"
     ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex());
     ASSERT_EQ(Lexer::Lexeme::_lexeme_2_, lexer.lex());
-    ASSERT_EQ(4, lexer.line);
-    ASSERT_EQ(5, lexer.row);     // after "/**/"
+    ASSERT_EQ(4, lexer.getLine());
+    ASSERT_EQ(5, lexer.getRow());     // after "/**/"
     ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
 }
 

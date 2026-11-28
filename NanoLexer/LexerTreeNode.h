@@ -167,6 +167,8 @@ namespace RegularExpression
         virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
         virtual std::shared_ptr<Set> reverse() const override;
         virtual bool operator ==(const Set& s) const override;
+        // exact match for two intervals: without it, C++20 finds 'a == b' and its reversed form 'b == a' equally good
+        inline bool operator ==(const Interval& i) const { return operator==(static_cast<const Set&>(i)); }
         virtual std::shared_ptr<Set> clone() const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;

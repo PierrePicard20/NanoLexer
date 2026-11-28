@@ -8,13 +8,16 @@ struct NlTypedToken
     std::string text;
 };
 %}
+%state {
+    int blanks = 0;
+}
 %%
 %type NlTypedToken
-[a-z]+          { return { NlTypedKind::word, getMatchString() }; }
-[0-9]+          { return { NlTypedKind::number, getMatchString() }; }
+[a-z]+          { return NlTypedToken{ NlTypedKind::word, std::string(getMatchString()) }; }
+[0-9]+          { return NlTypedToken{ NlTypedKind::number, std::string(getMatchString()) }; }
 [ \t\n]+
 %default        { blanks++; }
-<<EOF>>         { return { NlTypedKind::end, "" }; }
-<<UNKNOWN>>     { return { NlTypedKind::unknown, getMatchString() }; }
+<<EOF>>         { return NlTypedToken{ NlTypedKind::end, "" }; }
+<<UNKNOWN>>     { return NlTypedToken{ NlTypedKind::unknown, std::string(getMatchString()) }; }
 %%
-    int blanks = 0;
+    int getBlanks() const { return current.blanks; }

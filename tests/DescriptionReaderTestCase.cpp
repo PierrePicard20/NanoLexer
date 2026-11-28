@@ -171,8 +171,8 @@ TEST(DescriptionReaderTest, ErrorsAreSortedByLine) {
 }
 
 TEST(DescriptionReaderTest, SingleLineActionIsAttachedToItsRule) {
-    auto text = "%%\nabc     { return accepted; }\ndef\n";
-    ASSERT_EQ(" return accepted; ", actionOf(text, 1));
+    auto text = "%%\nabc     { return getAcceptedLexeme(); }\ndef\n";
+    ASSERT_EQ(" return getAcceptedLexeme(); ", actionOf(text, 1));
     ASSERT_EQ("<none>", actionOf(text, 2));
 }
 
@@ -260,7 +260,7 @@ TEST(DescriptionReaderTest, ContextsMatchHandBuiltGenerator) {
     {
         LexerGenerator handBuilt("ReaderContextsHandBuilt", true);
         handBuilt.addExpression("[a-z]+");
-        handBuilt.addExpression("/\\*")->setPushContext("Comment")->addOnMatchCode(" return accepted; ");
+        handBuilt.addExpression("/\\*")->setPushContext("Comment")->addOnMatchCode(" return getAcceptedLexeme(); ");
         handBuilt.addExpression("\"\\\"\"")->setPushContext("String");
         handBuilt.newContext("Comment");
         handBuilt.addExpression("[^\\*]+");
@@ -279,9 +279,9 @@ TEST(DescriptionReaderTest, ContextsMatchHandBuiltGenerator) {
 R"nl(%name ReaderContextsParsed
 %%
 [a-z]+
-/\*     %push Comment   { return accepted; }
+/\*     %push Comment   { return getAcceptedLexeme(); }
 "\""    %push String
-<<UNKNOWN>>             { return accepted; }
+<<UNKNOWN>>             { return getAcceptedLexeme(); }
 
 %context Comment
 [^\*]+
@@ -309,7 +309,7 @@ R"nl(%name ReaderContextsParsed
     ASSERT_EQ(" escapes++; ", escape->getOnMatchCode());
     ASSERT_EQ(LexerGenerator::ActionOnMatch::none, generator.getExpression("_lexeme_8")->getAction());
     ASSERT_EQ(LexerGenerator::ActionOnMatch::pop, generator.getExpression("_lexeme_10")->getAction());
-    ASSERT_EQ(" return accepted; ", generator.getOnUnknown());	// the <<UNKNOWN>> of String is its failure code
+    ASSERT_EQ(" return getAcceptedLexeme(); ", generator.getOnUnknown());	// the <<UNKNOWN>> of String is its failure code
     ASSERT_EQ(expected, debugStringOf(generator));
 }
 
@@ -383,12 +383,104 @@ TEST(DescriptionReaderTest, ReturnAsPartOfAWordDoesNotWarn) {
 }
 
 TEST(DescriptionReaderTest, ReturnInMainContextActionDoesNotWarn) {
-    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%%\na %push C { return accepted; }\nb { return accepted; }\n<<UNKNOWN>> { return; }\n%context C\nc %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%%\na %push C { return getAcceptedLexeme(); }\nb { return getAcceptedLexeme(); }\n<<UNKNOWN>> { return; }\n%context C\nc %pop\n"));
 }
 
 TEST(DescriptionReaderTest, DescriptionWithOnlyWarningsYieldsGenerator) {
     auto description = readDescription("%%\na %push C\n%context C\nb %pop { return; }\n", "test.nl");
     ASSERT_EQ(std::vector<std::string>{}, description.errors);
     ASSERT_EQ(1u, description.warnings.size());
+    ASSERT_TRUE(description.generator);
+}
+
+// the content of the %state blocks, concatenated in order, gives the state members
+TEST(DescriptionReaderTest, StateBlocksGiveStateMembers) {
+    auto description = readDescription("%state { int line = 1; }\nDigit [0-9]\n%state {\n    std::vector<int> v; // }\n    int row;\n}\n%%\na\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(" int line = 1; \n\n    std::vector<int> v; // }\n    int row;\n\n", description.generator->getStateMembers());
+    ASSERT_EQ("", readDescription("%%\na\n", "test.nl").generator->getStateMembers());
+}
+
+TEST(DescriptionReaderTest, StateBlockErrorsAreLocated) {
+    // like an unterminated action, the block runs to the end of the file
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): unterminated %state block, missing '}'", "test.nl: missing '%%' between the definitions and rules sections" }),
+              errorsOf("a [a]\n%state {\n int x;\n%%\nb\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): %state expects a block '{ ... }'" }, errorsOf("%state int x;\n%%\nb\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): unexpected text after the %state block: 'x'" }, errorsOf("%state { int a; } x\n%%\nb\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown directive '%state'" }, errorsOf("%%\n%state { int a; }\nb\n"));
+}
+
+TEST(DescriptionReaderTest, RecoveryDirectiveSetsUnknownRecovery) {
+    ASSERT_EQ(LexerGenerator::UnknownRecovery::SkipAttempt, readDescription("%%\na\n", "test.nl").generator->getUnknownRecovery());
+    ASSERT_EQ(LexerGenerator::UnknownRecovery::SkipAttempt, readDescription("%recovery attempt\n%%\na\n", "test.nl").generator->getUnknownRecovery());
+    ASSERT_EQ(LexerGenerator::UnknownRecovery::SkipOneChar, readDescription("%recovery char\n%%\na\n", "test.nl").generator->getUnknownRecovery());
+}
+
+TEST(DescriptionReaderTest, RecoveryErrorsAreLocated) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): invalid %recovery 'line', expected 'attempt' or 'char'" }, errorsOf("%recovery line\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): invalid %recovery '', expected 'attempt' or 'char'" }, errorsOf("%recovery\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): duplicate %recovery, already declared at line 1" }, errorsOf("%recovery char\n%recovery char\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown directive '%recovery'" }, errorsOf("%%\n%recovery char\nb\n"));
+}
+
+// names used by the generated lexer warn when description code uses them: in an action, at the rule line
+TEST(DescriptionReaderTest, ReservedWordInActionWarnsAtRuleLine) {
+    for (std::string word : { "nbRead", "lexer", "get", "main_context", "onMatch", "onStartLex", "onCreate", "lexemeFound" })
+    {
+        auto warning = "warning: '" + word + "' is a reserved word";
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(2): " + warning }, warningsOf("%%\na { x = " + word + "; }\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\nb\na {\n  x++;\n  " + word + "(); }\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + warning },
+                  warningsOf("%%\na %push C\n%context C\nb %pop {" + word + "}\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n%default { " + word + "; }\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<EOF>> { " + word + "; }\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<UNKNOWN>> { " + word + "; }\n")) << word;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(5): " + warning },
+                  warningsOf("%%\na %push C\n%context C\nb %pop\n<<UNKNOWN>> { " + word + "; }\n")) << word;
+    }
+}
+
+TEST(DescriptionReaderTest, ContextNamesAreReservedWords) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): warning: 'Str' is a reserved word", "test.nl(4): warning: 'Comment' is a reserved word" }),
+              warningsOf("%%\na %push Str { Str(); }\n%context Str\nb %pop { Comment = 1; }\n%context Comment\nc %pop\n"));
+}
+
+// one warning per word and per checked text, in the order of their first occurrence; also next to the 'return' warning
+TEST(DescriptionReaderTest, ReservedWordWarnsOncePerText) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): warning: 'get' is a reserved word", "test.nl(2): warning: 'nbRead' is a reserved word",
+                                         "test.nl(3): warning: 'get' is a reserved word" }),
+              warningsOf("%%\na { get(); nbRead++; get(); }\nb { get(); }\n"));
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(4): warning: action on a rule of %context 'C' contains 'return'; only main-context actions return a value",
+                                         "test.nl(4): warning: 'lexer' is a reserved word" }),
+              warningsOf("%%\na %push C\n%context C\nb %pop { lexer; return; }\n"));
+}
+
+// in a %state block and in the user code section, a reserved word warns at its own line
+TEST(DescriptionReaderTest, ReservedWordInStateAndUserCodeWarnsAtItsLine) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(3): warning: 'nbRead' is a reserved word", "test.nl(5): warning: 'onMatch' is a reserved word",
+                                         "test.nl(6): warning: 'get' is a reserved word" }),
+              warningsOf("%state {\n  int a;\n  int nbRead; int b = nbRead;\n}\n%state { void onMatch(); }\n%state { int get; }\n%%\na\n"));
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(4): warning: 'current' is a reserved word", "test.nl(5): warning: 'get' is a reserved word",
+                                         "test.nl(6): warning: 'saved' is a reserved word" }),
+              warningsOf("%%\na\n%%\nint f() const { return current.x + current.y; }\nint g() { return get(); }\nint saved;\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(6): warning: 'C' is a reserved word" }, warningsOf("%%\na %push C\n%context C\nb %pop\n%%\nint C;\n"));
+}
+
+// 'current' and 'saved' are reserved in the user code section only
+TEST(DescriptionReaderTest, CurrentAndSavedWarnInUserCodeOnly) {
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%state { int current, saved; }\n%%\na { current++; saved++; }\n%default { current; }\n"));
+}
+
+// the relays called by the actions, and words merely containing a reserved word, do not warn
+TEST(DescriptionReaderTest, RelaysAndLongerIdentifiersDoNotWarn) {
+    ASSERT_EQ(std::vector<std::string>{},
+              warningsOf("%%\na { x = getMatchLength() + getMatchString().size(); return getAcceptedLexeme(); }\nb { nbReadX = _get + get2 + lexers + mylexer; }\n"));
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%state { int nbReadX; }\n%%\na\n%%\nint currentLine() { return recurrent + saved_; }\n"));
+}
+
+TEST(DescriptionReaderTest, DescriptionWithOnlyReservedWordWarningsYieldsGenerator) {
+    auto description = readDescription("%state { int nbRead; }\n%%\na { get(); }\n%%\nint current;\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(3u, description.warnings.size());
     ASSERT_TRUE(description.generator);
 }

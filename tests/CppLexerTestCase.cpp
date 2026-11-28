@@ -3,7 +3,7 @@
 #include "checkLexemes.h"
 
 using namespace NanoLexer;
-using Lexer = CppLexer<std::istringstream>;
+using Lexer = CppLexer<std::string>;
 
 
 TEST(CppLexerTest, TestBacktrack) {

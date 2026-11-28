@@ -30,7 +30,7 @@ The tokens defined in this example are:
 ## Prerequisites
 
 - CMake ≥ 3.14
-- A C++17 compiler
+- A C++20 compiler
 - NanoLexer installed (see below)
 - Flex and Bison (required by NanoLexer at build time)
 
@@ -69,15 +69,15 @@ library is needed:
 
 ```cpp
 #include "generated/ArithmeticLexer.h"
-#include <sstream>
+#include <string>
 #include <iostream>
 
 int main()
 {
-    std::istringstream input("3.14 + 2 * (x - 1)");
-    NanoLexer::ArithmeticLexer<std::istringstream> lexer(input);
+    std::string input = "3.14 + 2 * (x - 1)";   // the lexer reads it in place: it must outlive the lexer
+    NanoLexer::ArithmeticLexer<std::string> lexer(input);
 
-    using Lexeme = NanoLexer::ArithmeticLexer<std::istringstream>::Lexeme;
+    using Lexeme = NanoLexer::ArithmeticLexer<std::string>::Lexeme;
     Lexeme tok;
     while ((tok = lexer.lex()) != Lexeme::eof_)
     {

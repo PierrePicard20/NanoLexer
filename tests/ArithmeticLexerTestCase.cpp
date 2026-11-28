@@ -3,7 +3,7 @@
 #include "checkLexemes.h"
 
 using namespace NanoLexer;
-using Lexer = ArithmeticLexer<std::istringstream>;
+using Lexer = ArithmeticLexer<std::string>;
 
 
 TEST(CppLexerTest, TestInteger1) {

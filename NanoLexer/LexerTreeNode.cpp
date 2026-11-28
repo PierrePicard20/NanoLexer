@@ -1291,7 +1291,7 @@ namespace RegularExpression
         auto* multiInterval = dynamic_cast<const MultiInterval*>(&s);
         if (multiInterval && multiInterval->getIntervals().size()==1)
         {
-            return *this == *multiInterval->getIntervals().begin();
+            return operator==(*multiInterval->getIntervals().begin());
         }
         return false;
     }
@@ -1553,7 +1553,7 @@ namespace RegularExpression
                 ; iter1 != m_intervals.end()
                 ; iter1++, iter2++)
             {
-                if (!(*iter1 == *iter2))
+                if (!iter1->operator==(*iter2))
                     return false;
             }
             return true;
@@ -1562,7 +1562,7 @@ namespace RegularExpression
         {
             if (getIntervals().size() != 1)
                 return false;
-            return *m_intervals.begin() == *interval;
+            return m_intervals.begin()->operator==(*interval);
         }
         return false;
     }
@@ -1789,7 +1789,7 @@ namespace RegularExpression
                 ; iter1 != m_intervals.end()
                 ; iter1++, iter2++)
             {
-                if (!(*iter1 == *iter2))
+                if (!iter1->operator==(*iter2))
                     return false;
             }
             return true;

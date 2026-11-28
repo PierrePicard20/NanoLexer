@@ -27,7 +27,7 @@ To get started, have a look at the `testgen` subfolder which contains a variety 
 
 ## Requirements
 
-- C++17 compliant compiler (successfully tested with MSVC 2019; GCC/Clang support planned)
+- C++20 compliant compiler (successfully tested with MSVC 2026; GCC/Clang support planned)
 - CMake ≥ 3.8
 - Flex
 - Bison
@@ -104,56 +104,61 @@ catch (const NanoLexerException& e)
 
 ```cpp
     // [...]
-    bool main_context(){
-        int c = get(); if (c==Traits::eof()) goto eof;
-        switch (c){
-        case ')': accept((Lexeme)8); return true;
-        case '(': accept((Lexeme)7); return true;
-        case '/': accept((Lexeme)6); return true;
-        case '*': accept((Lexeme)5); return true;
-        case '-': accept((Lexeme)4); return true;
-        case '+': accept((Lexeme)3); return true;
-        default:
+    struct State
+    {
+        // [...]
+        bool main_context(){
+            int c = get(); if (c==Traits::eof()) goto eof;
+            switch (c){
+            case ')': lexer->accept((Lexeme)8); return true;
+            case '(': lexer->accept((Lexeme)7); return true;
+            case '/': lexer->accept((Lexeme)6); return true;
+            case '*': lexer->accept((Lexeme)5); return true;
+            case '-': lexer->accept((Lexeme)4); return true;
+            case '+': lexer->accept((Lexeme)3); return true;
+            default:
             if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) goto state7;
             if ((c>='0'&&c<='9')) goto state8;
             if ((c=='\t')||(c==' ')) goto state9;
-        }
-        return (accepted!=Lexeme::unknown_);
-    state7:
-        accept((Lexeme)1);
-        c = get(); if (c==Traits::eof()) goto eof;
-        if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) goto state7;
-        unget(); return true;
-    state8:
-        accept((Lexeme)2);
-        c = get(); if (c==Traits::eof()) goto eof;
-        switch (c){
-        case '.': goto state10;
-        default:
-            if ((c>='0'&&c<='9')) goto state8;
-        }
-        unget(); return true;
-    state9:
-        accept((Lexeme)9);
-        c = get(); if (c==Traits::eof()) goto eof;
-        if ((c=='\t')||(c==' ')) goto state9;
-        unget(); return true;
-    state10:
-        c = get(); if (c==Traits::eof()) goto eof;
-        if ((c>='0'&&c<='9')) goto state11;
-        return (accepted!=Lexeme::unknown_);
-    state11:
-        accept((Lexeme)2);
-        c = get(); if (c==Traits::eof()) goto eof;
-        if ((c>='0'&&c<='9')) goto state11;
-        unget(); return true;
-    eof:
-        if (nbRead==0){
-            accept(Lexeme::eof_);
+            }
+            return (lexer->accepted!=Lexeme::unknown_);
+        state7:
+            lexer->accept((Lexeme)1);
+            c = get(); if (c==Traits::eof()) goto eof;
+            if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) goto state7;
             return true;
+        state8:
+            lexer->accept((Lexeme)2);
+            c = get(); if (c==Traits::eof()) goto eof;
+            switch (c){
+            case '.': goto state10;
+            default:
+            if ((c>='0'&&c<='9')) goto state8;
+            }
+            return true;
+        state9:
+            lexer->accept((Lexeme)9);
+            c = get(); if (c==Traits::eof()) goto eof;
+            if ((c=='\t')||(c==' ')) goto state9;
+            return true;
+        state10:
+            c = get(); if (c==Traits::eof()) goto eof;
+            if ((c>='0'&&c<='9')) goto state11;
+            return (lexer->accepted!=Lexeme::unknown_);
+        state11:
+            lexer->accept((Lexeme)2);
+            c = get(); if (c==Traits::eof()) goto eof;
+            if ((c>='0'&&c<='9')) goto state11;
+            return true;
+        eof:
+            if (nbRead==0){
+                lexer->accept(Lexeme::eof_);
+                return true;
+            }
+            return (lexer->accepted!=Lexeme::unknown_);
         }
-        return (accepted!=Lexeme::unknown_);
-    }
+        // [...]
+    };
     // [...]
 ```
 
@@ -163,20 +168,21 @@ Once `ArithmeticLexer.h` is generated, include it directly — no library linkag
 
 ```cpp
 #include "ArithmeticLexer.h"
-#include <sstream>
 #include <iostream>
+#include <string>
 
-using ArithmeticLexeme = NanoLexer::ArithmeticLexer<std::istringstream>::Lexeme;
+using ArithmeticLexer = NanoLexer::ArithmeticLexer<std::string>;
 
 int main()
 {
-    std::istringstream input("3.14 + 2 * (x - 1)");
-    NanoLexer::ArithmeticLexer<std::istringstream> lexer(input);
+    // the lexer reads the string in place: it must outlive the lexer (read a file entirely into a string first)
+    std::string input = "3.14 + 2 * (x - 1)";
+    ArithmeticLexer lexer(input);
 
-    ArithmeticLexeme tok;
-    while ((tok = lexer.lex()) != ArithmeticLexeme::eof_)
+    ArithmeticLexer::Lexeme tok;
+    while ((tok = lexer.lex()) != ArithmeticLexer::Lexeme::eof_)
     {
-        if (tok != ArithmeticLexeme::whitespace_)
+        if (tok != ArithmeticLexer::Lexeme::whitespace_)
             std::cout << lexer.getLexemeName(tok) << " : \""
                       << lexer.getMatchString() << "\"\n";
     }
@@ -222,53 +228,55 @@ catch (const NanoLexerException& e)
 
 ```cpp
     // [...]
-    bool main_context(){
-        int c = get(); if (c==Traits::eof()) goto eof;
-        switch (c){
-        case '/': goto state1;
+    struct State
+    {
+        // [...]
+        bool main_context(){
+            int c = get(); if (c==Traits::eof()) goto eof;
+            switch (c){
+            case '/': goto state1;
+            }
+            return (lexer->accepted!=Lexeme::unknown_);
+        state1:
+            c = get(); if (c==Traits::eof()) goto eof;
+            switch (c){
+            case '*': if (Comment()){ lexer->accept((Lexeme)1); return true;}else return (lexer->accepted != Lexeme::unknown_);
+            }
+            return (lexer->accepted!=Lexeme::unknown_);
+        eof:
+            if (nbRead==0){
+                lexer->accept(Lexeme::eof_);
+                return true;
+            }
+            return (lexer->accepted!=Lexeme::unknown_);
         }
-        if (accepted!=Lexeme::unknown_) return true; goto fail;
-    state1:
-        c = get(); if (c==Traits::eof()) goto eof;
-        switch (c){
-        case '*': if (Comment()){ accept((Lexeme)1); return true;}else{if (accepted!=Lexeme::unknown_) return true; goto fail;}
-        }
-        if (accepted!=Lexeme::unknown_) return true; goto fail;
-    eof:
-        if (nbRead==0){
-            accept(Lexeme::eof_);
-            return true;
-        }
-        if (accepted!=Lexeme::unknown_)
-            return true;
-    fail:
-        return false;
-    }
 
-    bool Comment(){
-        int c = get(); if (c==Traits::eof()) goto fail;
-    state0_noread:
-        switch (c){
-        case '*': goto state1;
-        default:
+        bool Comment(){
+            int c;
+        state0:
+            c = get(); if (c==Traits::eof()) return false;
+        state0_noread:
+            switch (c){
+            case '*': goto state1;
+            default:
             goto state2;
+            }
+            return false;
+        state1:
+            c = get(); if (c==Traits::eof()) return false;
+            switch (c){
+            case '/': return true;
+            default:
+            goto state0;
+            }
+            return false;
+        state2:
+            c = get(); if (c==Traits::eof()) return false;
+            if (!((c=='*'))) goto state2;
+            goto state0_noread;
         }
-        goto fail;
-    state1:
-        c = get(); if (c==Traits::eof()) goto fail;
-        switch (c){
-        case '/': return true;
-        default:
-            {goto state0_noread;}
-        }
-        goto fail;
-    state2:
-        c = get(); if (c==Traits::eof()) goto fail;
-        if (!((c=='*'))) goto state2;
-        goto state0_noread;
-    fail:
-        return false;
-    }
+        // [...]
+    };
     // [...]
 ```
 

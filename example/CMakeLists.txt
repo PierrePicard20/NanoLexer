@@ -5,7 +5,7 @@ find_package(NanoLexer REQUIRED)
 
 add_executable(generate_lexer main.cpp)
 target_link_libraries(generate_lexer PRIVATE NanoLexer::NanoLexer)
-target_compile_features(generate_lexer PRIVATE cxx_std_17)
+target_compile_features(generate_lexer PRIVATE cxx_std_20)
 
 # Copy the lexer skeleton directory next to the executable so that
 # NanoLexer::LexerGenerator::generateFiles() can find the templates at runtime.

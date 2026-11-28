@@ -6,17 +6,37 @@
 //
 #ifndef $(LexerName)LEXER
 #define $(LexerName)LEXER
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 $(Prologue)
+
+#ifndef NANOLEXER_BASIC_STRING_CONCEPT
+#define NANOLEXER_BASIC_STRING_CONCEPT
+namespace NanoLexer
+{
+    template <typename T>
+    inline constexpr bool isBasicString = false;
+
+    template <typename CharT, typename Traits, typename Alloc>
+    inline constexpr bool isBasicString<std::basic_string<CharT, Traits, Alloc>> = true;
+
+    // Satisfied only by the specializations of std::basic_string (std::string, std::wstring...).
+    template <typename T>
+    concept BasicString = isBasicString<T>;
+}
+#endif
 
 namespace NanoLexer
 {
-	// Stream template must inherit from basic_istream (most of the time istringstream or ifstream)
-    template <typename Stream>
+    // The lexer reads a whole string, given to the constructor. The string is not copied: it must outlive the lexer.
+    template <BasicString String>
     class $(LexerName)Lexer
     {
     public:
-        using Traits = typename Stream::traits_type;
+        using CharT = typename String::value_type;
+        using Traits = typename String::traits_type;
 
 		enum class Lexeme
 		{
@@ -25,80 +45,100 @@ namespace NanoLexer
 			$(LexemeNames)
 		};
 
-        $(LexerName)Lexer(Stream& in)
-			:inputStream{ in }
+    private:
+        // Lexer state: the length read in the current lexeme and the user data. Every action runs as a member of
+        // State. The lexer keeps two states: 'current', and 'saved', copied at each accept of the main context and
+        // restored on rollback. State must stay copy-assignable: copying the user data is the lexer author's
+        // responsibility.
+        struct State
+        {
+            $(LexerName)Lexer* lexer;
+            int nbRead = 0;
+
+            explicit State($(LexerName)Lexer* l) : lexer{ l } {}
+
+            // Returns the character at the current position, or Traits::eof() at the end of the input.
+            int get()
+            {
+                if (lexer->start + nbRead == lexer->end)
+                    return (int)Traits::eof();
+                return (int)Traits::to_int_type(lexer->start[nbRead++]);
+            }
+
+            inline std::basic_string_view<CharT, Traits> getMatchString() const { return lexer->getMatchString(); }
+            inline int getMatchLength() const { return lexer->getMatchLength(); }
+            inline Lexeme getAcceptedLexeme() const { return lexer->getAcceptedLexeme(); }
+
+            // True when the main context has accepted a lexeme in the current attempt.
+            inline bool lexemeFound() const { return lexer->accepted != Lexeme::unknown_; }
+
+$(StateMembers)
+
+            void onCreate()
+            {
+$(OnCreate)
+            }
+
+            void onStartLex()
+            {
+$(OnStartLex)
+            }
+
+            // Action of the main-context lexeme accepted: a value to return from lex(), or nothing for an ignored lexeme.
+            std::optional<$(ReturnType)> onMatch()
+            {
+                switch (lexer->accepted)
+                {
+$(LexCases)
+                }
+                return std::nullopt;
+            }
+
+$(LexerContextsMethods)
+        };
+
+    public:
+        $(LexerName)Lexer(const String& in)
+            :start{ in.cbegin() }, end{ in.cend() }, current{ this }, saved{ this }
 		{
             accepted = Lexeme::unknown_;
-			nbRead = 0;
-			nbReadAfterAccept = 0;
-$(OnCreate)
+            current.onCreate();
 		}
 
-		inline const std::string& getMatchString() const {return matchString;}
-		inline Lexeme getAcceptedLexeme() const {return accepted;}
-		inline int getMatchLength() const {return nbRead;}
+        // The states point to their lexer: it cannot be copied.
+        $(LexerName)Lexer(const $(LexerName)Lexer&) = delete;
+        $(LexerName)Lexer& operator=(const $(LexerName)Lexer&) = delete;
+
+        // Text of the current lexeme read so far, valid as long as the input string is.
+        inline std::basic_string_view<CharT, Traits> getMatchString() const {return std::basic_string_view<CharT, Traits>(start, start + current.nbRead);}
+        inline Lexeme getAcceptedLexeme() const {return accepted;}
+        inline int getMatchLength() const {return current.nbRead;}
 
         $(ReturnType) lex()
         {
             while (true)
             {
-$(OnStartLex)
-                matchString = "";
+                // the previous lexeme stays readable by getMatchString() until the next call
+                start += current.nbRead;
+                current.nbRead = 0;
+                current.onStartLex();
                 accepted = Lexeme::unknown_;
-                do
+                saved = current;
+                if (current.main_context())
                 {
-                    nbRead = 0;
-                    nbReadAfterAccept = 0;
-                    main_context();
-                } while (accepted == Lexeme::unknown_);
-                while (nbReadAfterAccept)
-                {
-                    unget();
+                    if (current.nbRead > saved.nbRead)
+                        current = saved;    // rollback to the last accept
                 }
-                if (matchString.size() > nbRead)
+                else
                 {
-                    while (nbRead)
-                    {
-                        unget();
-                    }
-                    accepted = Lexeme::unknown_;
+                    // unknown text
+$(UnknownRecovery)
                 }
-                switch (accepted)
-                {
-$(LexCases)
-                }
+                if (auto result = current.onMatch())
+                    return std::move(*result);
             }
         }
-		
-        int get()
-        {
-            int c;
-            if (buf.size())
-            {
-                c = buf.back();
-                buf.pop_back();
-            }
-            else
-            {
-                c = inputStream.get();
-            }
-            if (c != Traits::eof())
-            {
-                matchString += c;
-                nbRead++;
-                nbReadAfterAccept++;
-            }
-            return c;
-        }
-        
-        void unget()
-        {
-            nbRead--;
-            nbReadAfterAccept--;
-            buf.push_back(matchString.back());
-            matchString.pop_back();
-        }
-		
+
 		const char* getLexemeName(Lexeme l)
 		{
 			switch (l)
@@ -120,7 +160,7 @@ $(LexCases)
 				default: return "<UNDEFINED>";
 			}
 		}
-        
+
 $(PublicMembers)
 
 	protected:
@@ -129,18 +169,17 @@ $(ProtectedMembers)
     private:
 $(PrivateMembers)
 
-$(LexerContextsMethods)
-        std::string     buf;
-        int             nbReadAfterAccept;
-        Stream&         inputStream;
-        std::string     matchString;
+        typename String::const_iterator start;   // beginning of the current lexeme
+        typename String::const_iterator end;     // end of the input
         Lexeme          accepted;
-        int             nbRead;
-        
+        State           current;
+        State           saved;
+
+        // Called from the main context only.
         void accept(Lexeme l)
         {
             accepted = l;
-            nbReadAfterAccept = 0;
+            saved = current;
         }
 
     public:

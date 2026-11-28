@@ -10,6 +10,7 @@ set(SRCS
 	cMultilineCommentLexer.cpp
 	cppLexer.cpp
 	simpleLexer1.cpp
+	stateLexers.cpp
 	)
 	
 set(HEADERS
@@ -21,7 +22,7 @@ add_executable(testgen ${SRCS} ${HEADERS})
 set(EXECUTABLE_OUTPUT_PATH bin/${CMAKE_BUILD_TYPE})
 
 target_link_libraries(testgen NanoLexer)
-target_compile_features(testgen PRIVATE cxx_std_17)
+target_compile_features(testgen PRIVATE cxx_std_20)
 
 add_custom_command(TARGET testgen POST_BUILD
                    COMMAND ${CMAKE_COMMAND} -E copy_directory ${CMAKE_SOURCE_DIR}/lexer_sk $<TARGET_FILE_DIR:testgen>/lexer_sk)

@@ -59,7 +59,7 @@ add_library(NanoLexer STATIC ${SRCS} ${HEADERS} NanoLexer.y NanoLexer.l ../READM
 
 set(EXECUTABLE_OUTPUT_PATH bin/${CMAKE_BUILD_TYPE})
 
-target_compile_features(NanoLexer PRIVATE cxx_std_17)
+target_compile_features(NanoLexer PRIVATE cxx_std_20)
 
 target_include_directories(NanoLexer
     PUBLIC

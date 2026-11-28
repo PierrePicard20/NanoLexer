@@ -131,7 +131,7 @@ namespace NanoLexer
 
 	// class NanoLexer
 	LexerGenerator::LexerGenerator(const std::string& name, bool throwEarly_)
-		:lexemeCount{ 0 }, hasDefaultOnMatch{ false }, hasOnEofCode{ false }, hasOnUnknownCode{ false }, currentContext{ mainContextName , {} }, lexerName{ name }, throwEarly{ throwEarly_ }
+		:lexemeCount{ 0 }, hasDefaultOnMatch{ false }, hasOnEofCode{ false }, hasOnUnknownCode{ false }, unknownRecovery{ UnknownRecovery::SkipAttempt }, currentContext{ mainContextName , {} }, lexerName{ name }, throwEarly{ throwEarly_ }
 	{
 		variables.emplace_back("$(LexerName)", name);
 		lexemeId = 1;
@@ -269,6 +269,7 @@ namespace NanoLexer
 			case '\f': ret += "\\\\f"; break;
 			case '\a': ret += "\\\\a"; break;
 			case '\\': ret += "\\\\"; break;
+			case '"': ret += "\\\""; break;	// nanolex quotes verbatim patterns
 			default: ret += c;
 			}
 		}
@@ -389,7 +390,7 @@ namespace NanoLexer
 			onMatch << "                    break;" << std::endl;
 		}
 		else if (returnType.empty())
-			onMatch << "                    return accepted;" << std::endl;
+			onMatch << "                    return getAcceptedLexeme();" << std::endl;
 		else
 			onMatch << "                    break;" << std::endl;	// the lexeme is ignored
 
@@ -430,6 +431,12 @@ namespace NanoLexer
 		variables.emplace_back("$(OnCreate)", onCreate);
 		variables.emplace_back("$(OnStartLex)", onStartLex);
 		variables.emplace_back("$(LexCases)", onMatch.str());
+		// recovery after unknown text in the main context, in lex()
+		if (unknownRecovery == UnknownRecovery::SkipOneChar)
+			variables.emplace_back("$(UnknownRecovery)", "                    current = saved;    // the effects of the attempt are undone\n"
+				"                    current.nbRead = 1; // the unknown lexeme is its first character");
+		else
+			variables.emplace_back("$(UnknownRecovery)", "                    saved = current;    // the unknown lexeme is the text read by the attempt");
 
 		variables.emplace_back("$(Declarations)", declarations);
 		variables.emplace_back("$(LexerContextsMethods)", source);
@@ -439,6 +446,7 @@ namespace NanoLexer
 		// user code last, so that it is not searched for the other placeholders
 		variables.emplace_back("$(Prologue)", prologue);
 		variables.emplace_back("$(Members)", members);
+		variables.emplace_back("$(StateMembers)", stateMembers);
 		variables.emplace_back("$(ReturnType)", returnType.empty() ? "Lexeme" : returnType);
 
 		if (!errorMessages.empty())
@@ -531,6 +539,14 @@ namespace NanoLexer
 	void LexerGenerator::addMembers(const std::string& code)
 	{
 		members = code;
+	}
+	void LexerGenerator::addStateMembers(const std::string& code)
+	{
+		stateMembers = code;
+	}
+	void LexerGenerator::setUnknownRecovery(UnknownRecovery recovery)
+	{
+		unknownRecovery = recovery;
 	}
 	void LexerGenerator::addOnCreate(const std::string& code)
 	{

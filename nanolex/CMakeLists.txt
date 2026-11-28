@@ -6,7 +6,7 @@ project(nanolex)
 add_library(nanolex_reader STATIC DescriptionReader.cpp DescriptionReader.h)
 target_link_libraries(nanolex_reader PUBLIC NanoLexer)
 target_include_directories(nanolex_reader PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_compile_features(nanolex_reader PUBLIC cxx_std_17)
+target_compile_features(nanolex_reader PUBLIC cxx_std_20)
 
 add_executable(nanolex main.cpp)
 target_link_libraries(nanolex PRIVATE nanolex_reader)

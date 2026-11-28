@@ -10,7 +10,7 @@ struct Token
 template <typename Lexer, typename Lexeme>
 void checkLexemes(const std::string& str, const std::vector<Token<Lexeme>>& lexemes)
 {
-    std::istringstream  text(str);
+    std::string text(str);
     Lexer lexer(text);
 
     int count = 0;

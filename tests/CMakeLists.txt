@@ -18,6 +18,7 @@ set (SRCS
 	LexerFixture.cpp
 	DescriptionReaderTestCase.cpp
 	NanolexTestCase.cpp
+	LexerStateTestCase.cpp
 	)
 
 set (HEADERS
@@ -32,6 +33,9 @@ set (GEN_HEADERS
 	${GEN_DIR}/Simple1Lexer.h
 	${GEN_DIR}/ArithmeticLexer.h
 	${GEN_DIR}/CommentsLexer.h
+	${GEN_DIR}/RollbackLexer.h
+	${GEN_DIR}/SkipAttemptLexer.h
+	${GEN_DIR}/SkipOneCharLexer.h
 	)
 
 file(GLOB LEXER_SKELETONS ${CMAKE_SOURCE_DIR}/lexer_sk/cpp/*)
@@ -72,6 +76,7 @@ target_include_directories(tests PRIVATE ${GEN_DIR})
 # the nanolex CLI tests run the executable
 add_dependencies(tests nanolex)
 target_compile_definitions(tests PRIVATE NANOLEX_EXE="$<TARGET_FILE:nanolex>")
+target_compile_features(tests PRIVATE cxx_std_20)
 target_link_libraries(tests NanoLexer nanolex_reader GTest::gtest_main)
 add_test(NAME tests
 		 COMMAND $<TARGET_FILE:tests>

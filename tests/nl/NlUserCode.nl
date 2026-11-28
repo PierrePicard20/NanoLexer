@@ -9,11 +9,14 @@ struct NlUserCodeWord
     int line;
 };
 %}
+%state {
+    std::vector<NlUserCodeWord> words;  // copied at each accept: acceptable only for small test inputs
+    int line = 1;
+}
 %%
-[a-z]+          { words.push_back({ getMatchString(), line }); return accepted; }
+[a-z]+          { words.push_back({ std::string(getMatchString()), line }); return getAcceptedLexeme(); }
 \n              { line++; }
 [ \t]+          {}
 %%
-    std::vector<NlUserCodeWord> words;
-    int line = 1;
-    int getLine() const { return line; }
+    int getLine() const { return current.line; }
+    const std::vector<NlUserCodeWord>& getWords() const { return current.words; }

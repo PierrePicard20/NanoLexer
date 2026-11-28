@@ -1,6 +1,6 @@
 # Rollback by lexer-state snapshot instead of unget
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 Blocked by: 01
 
@@ -81,17 +81,17 @@ The generated lexer is a template on a stream type (`istringstream`, `ifstream`)
 - `NanoLexer::Description` / `readDescription()`: `%state`, `%recovery`, reserved-word warnings.
 
 **Acceptance criteria:**
-- [ ] Rollback undoes sub-context effects: a lexer with main rules `/`, `\n` (counting lines) and `/\*` pushing a `Comment` context that counts lines on `\n`. On `"/* x\nab"` (unterminated comment), the push fails, the lexer rolls back to the accepted `/`, and after lexing the whole input the line count is 2, not 3.
-- [ ] The `Comments` (testgen) and `NlComments` (nanolex) lexers keep correct line and row through multiline comments with `\n` and `\r\n`, with their user data in the state.
-- [ ] SkipAttempt: an input with unknown text yields one unknown lexeme per failed attempt, whose `getMatchString()` is the text the attempt read; the next lexeme starts right after it.
-- [ ] SkipOneChar: the same input yields one-character unknown lexemes and lexing restarts at the next character; a sub-context action run during the failed attempt has its effect undone (tested on user data).
-- [ ] `getMatchString()` returns a `std::basic_string_view` of the lexer's character type; a lexer instantiated on `std::wstring` lexes correctly.
-- [ ] The concept is satisfied by `std::string` and `std::wstring` and not by `std::istringstream` (`static_assert` in a test). Two generated lexer headers included in one translation unit compile.
-- [ ] `onMatch()` semantics: a returning action is returned by `lex()`, a non-returning action makes an ignored lexeme (covered by existing nanolex tests, adapted).
-- [ ] DescriptionReader tests: `%state` block content reaches `addStateMembers` (compare `getDebugString()` or the generator's state members with a hand-built generator); unterminated `%state` is an error; `%recovery attempt|char` sets the recovery; an invalid value and a duplicate `%recovery` are errors.
-- [ ] DescriptionReader tests for reserved words: each reserved word in an action warns at the rule line; in a `%state` block and in the user code section it warns at its own line; `current`/`saved` warn in the user code section only; `getMatchLength()` in an action does not warn; `nbReadX` does not warn; a description with only warnings still yields a generator.
-- [ ] All CMake projects build as C++20; `example/` builds against the installed library and runs.
-- [ ] The full test suite passes.
+- [x] Rollback undoes sub-context effects: a lexer with main rules `/`, `\n` (counting lines) and `/\*` pushing a `Comment` context that counts lines on `\n`. On `"/* x\nab"` (unterminated comment), the push fails, the lexer rolls back to the accepted `/`, and after lexing the whole input the line count is 2, not 3.
+- [x] The `Comments` (testgen) and `NlComments` (nanolex) lexers keep correct line and row through multiline comments with `\n` and `\r\n`, with their user data in the state.
+- [x] SkipAttempt: an input with unknown text yields one unknown lexeme per failed attempt, whose `getMatchString()` is the text the attempt read; the next lexeme starts right after it.
+- [x] SkipOneChar: the same input yields one-character unknown lexemes and lexing restarts at the next character; a sub-context action run during the failed attempt has its effect undone (tested on user data).
+- [x] `getMatchString()` returns a `std::basic_string_view` of the lexer's character type; a lexer instantiated on `std::wstring` lexes correctly.
+- [x] The concept is satisfied by `std::string` and `std::wstring` and not by `std::istringstream` (`static_assert` in a test). Two generated lexer headers included in one translation unit compile.
+- [x] `onMatch()` semantics: a returning action is returned by `lex()`, a non-returning action makes an ignored lexeme (covered by existing nanolex tests, adapted).
+- [x] DescriptionReader tests: `%state` block content reaches `addStateMembers` (compare `getDebugString()` or the generator's state members with a hand-built generator); unterminated `%state` is an error; `%recovery attempt|char` sets the recovery; an invalid value and a duplicate `%recovery` are errors.
+- [x] DescriptionReader tests for reserved words: each reserved word in an action warns at the rule line; in a `%state` block and in the user code section it warns at its own line; `current`/`saved` warn in the user code section only; `getMatchLength()` in an action does not warn; `nbReadX` does not warn; a description with only warnings still yields a generator.
+- [x] All CMake projects build as C++20; `example/` builds against the installed library and runs.
+- [x] The full test suite passes.
 
 **Out of scope:**
 - `%name` / `%ignored` on rules and any change to how a lexeme is returned or ignored ([lexeme-naming 01](../../lexeme-naming/issues/01-name-and-ignored-rules.md)).
@@ -99,3 +99,27 @@ The generated lexer is a template on a stream type (`istringstream`, `ifstream`)
 - Calling `accept()` from pushed contexts; backtracking inside pushed contexts.
 - Stream input (no adapter for `istream`).
 - Writing the user documentation itself (the brief lists what it must say: input lifetime, copy of state members, reserved words and why they are risky).
+
+> *This was generated by AI during implementation.*
+
+Implemented on branch `lexer-state-snapshot` (uncommitted for review). Full suite: 176/176. Deviations from the brief:
+
+- `lex()` advances `start` / resets `nbRead` at the start of the next loop iteration instead of before returning, so `getMatchString()` stays valid after `lex()` returns.
+- `onMatch()` returns `std::optional<T>`: a braced `return { a, b };` in a `%type` action no longer compiles; write `return T{ a, b };`.
+- `current` is reserved in the user code section, yet user code must reach the state through it: every such `.nl` file gets a warning.
+- The generated lexer is non-copyable and non-movable (`State::lexer` is a back-pointer).
+- C++20 fixes: exact `Interval::operator==`, and `normalizeExpression` now escapes `"` (latent bug, now tested).
+
+Open points from code review, decided with the maintainer:
+
+- Reserved words reached through `.`, `->`, `::` (`ptr.get()`, `std::get<0>`) still warn: intended. A `%nowarn "<text>"` directive and a `-Werror` CLI option are filed as [nanolex-warnings 01](../../nanolex-warnings/issues/01-nowarn-and-warnings-as-errors.md). This also covers the `current` warning in user code above.
+- SkipAttempt's `saved = current;` is a no-op: kept, unknown text is expected to be rare.
+- The reserved-word list duplicates the skeleton member names by hand (`nanolex/DescriptionReader.cpp`, `tests/DescriptionReaderTestCase.cpp`): filed as [nanolex-warnings 02](../../nanolex-warnings/issues/02-reserved-words-from-skeleton.md).
+- `lexer->accepted != Lexeme::unknown_` emitted in 6 places: done, replaced by a `State::lexemeFound()` method (added to the reserved words).
+- `NANOLEXER_BASIC_STRING_CONCEPT` include guard: kept as is (no `requires` constraint instead).
+
+Other changes after the review:
+
+- `struct State` is private in the generated lexer (only the `Lexeme` enum, the constructor, `lex()` and the accessors are public).
+- The unreachable `%default` of `tests/nl/NlComments.nl` is removed (both main-context rules have an action).
+- Consecutive unknown text is no longer merged (decision of this issue); merging back is filed as [04](04-merge-consecutive-unknown-text.md).

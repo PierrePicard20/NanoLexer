@@ -6,14 +6,14 @@ void genCMultilineCommentLexer()
     {
         LexerGenerator lexGen("Comments");
 
-        auto actionOnNewLine = "line++; row = 1; return accepted;";
-        auto actionOnAllOtherLexeme = "row += getMatchLength()-nbCharToSubstract; return accepted;";
+        auto actionOnNewLine = "line++; row = 1; return getAcceptedLexeme();";
+        auto actionOnAllOtherLexeme = "row += getMatchLength()-nbCharToSubstract; return getAcceptedLexeme();";
 
         lexGen.addOnStartLex("                nbCharToSubstract = 0;");
-        lexGen.addPrivateMembers("        int line,row,nbCharToSubstract;");      // add private fields to the lexer
-        lexGen.addOnCreate("            line = 1; row = 1;");                       // initialize the fields in the lexer constructor
-        lexGen.addPublicMembers(R"*(        inline int getCurrentLine() const {return line;}
-            inline int getCurrentRow() const {return row;})*");
+        lexGen.addStateMembers("            int line,row,nbCharToSubstract;");     // add fields to the lexer state, seen by the actions
+        lexGen.addOnCreate("                line = 1; row = 1;");                   // initialize the fields in the lexer constructor
+        lexGen.addPublicMembers(R"*(        inline int getCurrentLine() const {return current.line;}
+            inline int getCurrentRow() const {return current.row;})*");
         lexGen.addDefaultMainContextOnMatch(actionOnAllOtherLexeme);
 
         // by default, without having declared a new context, any new expression is added to the main context

@@ -3,7 +3,7 @@
 #include "checkLexemes.h"
 
 using namespace NanoLexer;
-using Lexer = CommentsLexer<std::istringstream>;
+using Lexer = CommentsLexer<std::string>;
 
 
 TEST(CommentsLexerTest, TestFail) {
@@ -22,7 +22,7 @@ TEST(CommentsLexerTest, TestSimpleOk) {
 
 // The action of the new line rule of context Comment counts the lines inside a multiline comment.
 TEST(CommentsLexerTest, LineAndRowAreTrackedThroughMultilineComment) {
-    std::istringstream text("/* x\r\n y\n z */\n/**/");
+    std::string text("/* x\r\n y\n z */\n/**/");
     Lexer lexer(text);
     ASSERT_EQ(Lexer::Lexeme::multilineComment_, lexer.lex());
     ASSERT_EQ(3, lexer.getCurrentLine());
