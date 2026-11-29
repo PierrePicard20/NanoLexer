@@ -155,9 +155,17 @@ namespace RegularExpression
         return changed;
     }
 
-    std::string State::toDebugString(const std::set<int>& pops) const
+    std::string State::toDebugString(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const
     {
         auto isMainContext = (pops.size() == 0);
+        // "push <Context>" for a pushing rule, followed in the main context by the rule accepted once the push succeeds
+        auto pushStr = [&](int idLex) {
+            std::string str = "push " + pushCtx.find(idLex)->second->getName();
+            if (isMainContext)
+                str += " accept " + std::to_string(idLex);
+            return str;
+        };
+        auto isPush = [&](int idLex) { return pushCtx.find(idLex) != pushCtx.end(); };
         std::string debug = "s";
         debug += std::to_string(GetId());
         debug += ":";
@@ -171,6 +179,10 @@ namespace RegularExpression
             {
                 debug += "->s";
                 debug += std::to_string(nextState->GetId());
+            }
+            else if (isPush(nextState->getIdLexAccepted()))
+            {
+                debug += "->" + pushStr(nextState->getIdLexAccepted());
             }
             else if (pops.size())
             {
@@ -189,7 +201,11 @@ namespace RegularExpression
         }
         if (getIdLexAccepted() >= 0)
         {
-            if (pops.find(getIdLexAccepted()) == pops.end())
+            if (isPush(getIdLexAccepted()))
+            {
+                debug += "else->" + pushStr(getIdLexAccepted());
+            }
+            else if (pops.find(getIdLexAccepted()) == pops.end())
             {
                 if (!isMainContext)
                 {
@@ -219,13 +235,10 @@ namespace RegularExpression
         auto mustReturn = (pops.find(nextState->getIdLexAccepted()) != pops.end());
         auto iterOnMatch = id2OnMatchCode.find(nextState->getIdLexAccepted());
         std::string onMatch = (iterOnMatch != id2OnMatchCode.end()) ? iterOnMatch->second : "";
+        // a rule either pushes or pops (one action per expression): a pushing rule never returns from its context
         if (mustPush)
         {
-            if (mustReturn)
-            {
-                scode << "return " << iterCtx->second->getName() << "();";
-            }
-            else if (isMainContext)
+            if (isMainContext)
             {
                 scode << "if (" << iterCtx->second->getName() << "()){ lexer->accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
                 if (withOnFailure)
@@ -287,7 +300,9 @@ namespace RegularExpression
             INDENT; scode << "state" << GetId() << ":" << std::endl;
         }
         indent++;
-        if ((getIdLexAccepted() >= 0) && isMainContext)
+        // a pushing rule is accepted only once its pushed context has returned successfully: its tentative match is not
+        // an accept point
+        if ((getIdLexAccepted() >= 0) && isMainContext && (pushCtx.find(getIdLexAccepted()) == pushCtx.end()))
         {
             INDENT; scode << "lexer->accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
         }
@@ -403,7 +418,14 @@ namespace RegularExpression
         {
             INDENT; scode << "}" << std::endl;    // closes the switch
         }
-        if (getIdLexAccepted() >= 0)
+        if ((getIdLexAccepted() >= 0) && (pushCtx.find(getIdLexAccepted()) != pushCtx.end()))
+        {
+            // c is not part of the match: it is given back to the pushed context
+            INDENT; scode << "nbRead--; ";
+            printAction(isMainContext, scode, this, pops, pushCtx, id2OnMatchCode, withOnFailure);
+            scode << std::endl;
+        }
+        else if (getIdLexAccepted() >= 0)
         {
             auto mustReturn = (pops.find(getIdLexAccepted()) != pops.end())||isMainContext;
             auto iterOnMatch = id2OnMatchCode.find(getIdLexAccepted());
@@ -468,6 +490,7 @@ namespace RegularExpression
         m_name = std::move(ctx.m_name);
         m_lexemeCount = ctx.m_lexemeCount; ctx.m_lexemeCount = 0;
         m_pops = std::move(ctx.m_pops);
+        m_mapPush = std::move(ctx.m_mapPush);
     }
 
     void LexerContext::setExpRegList(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& list)
@@ -609,7 +632,11 @@ namespace RegularExpression
             {
                 auto idLex = state->getIdLexAccepted();
                 if ((idLex >= 0) && state->getTransitions().size() && (m_pops.find(idLex) == m_pops.end()))
-                    (state->GetId() == 0 ? withState0 : withNoread) = true;
+                {
+                    // a pushing rule gives the character back and the pushed context reads it: state0 follows the push
+                    auto isPush = (m_mapPush.find(idLex) != m_mapPush.end());
+                    (state->GetId() == 0 || isPush ? withState0 : withNoread) = true;
+                }
                 for (const auto& transition : state->getTransitions())
                 {
                     const auto* nextState = transition.second;
@@ -670,13 +697,13 @@ namespace RegularExpression
         return "";
     }
 
-    std::string LexerContext::getDebugString(const std::set<int>& popIds) const
+    std::string LexerContext::getDebugString() const
     {
         std::string debug;
         for (auto state : getStates())
         {
             if (state->getTransitions().size())
-                debug += state->toDebugString(popIds) + "\n";
+                debug += state->toDebugString(m_pops, m_mapPush) + "\n";
         }
         return debug;
     }

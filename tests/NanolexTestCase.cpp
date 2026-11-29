@@ -10,6 +10,8 @@
 #include <CommentsLexer.h>
 #include <NlCommentsLexer.h>
 #include <NlNestedPushLexer.h>
+#include <NlFallthroughPushLexer.h>
+#include <NlMainFallthroughPushLexer.h>
 #include "checkLexemes.h"
 #include <chrono>
 #include <cstdlib>
@@ -199,6 +201,77 @@ TEST(NanolexTest, PushingRuleActionOfPushedContextDoesNotRunOnFailure) {
     ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex());
     ASSERT_TRUE(lexer.getStrings().empty());
     ASSERT_EQ(0, lexer.getClosed());
+}
+
+// NlFallthroughPush.nl: a pushing rule of a pushed context whose match ends on a character that continues no rule
+// (the 'a' after "@") pushes its context, which reads that character.
+TEST(NanolexTest, PushingRuleOfPushedContextPushesWhenItsMatchEndsOnFallthrough) {
+    using Lexer = NlFallthroughPushLexer<std::string>;
+    for (const std::string text : { "<@abc;>", "<@@x;>" })
+    {
+        std::string input(text);
+        Lexer lexer(input);
+        ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex()) << "text: " << text;
+        ASSERT_EQ(text, lexer.getMatchString());
+        ASSERT_EQ(1, lexer.getPushes()) << "text: " << text;
+        ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+    }
+}
+
+// NlFallthroughPush.nl: when the context pushed on a fallthrough fails (no ';' before '>'), the action of the pushing
+// rule does not run.
+TEST(NanolexTest, PushingRuleActionDoesNotRunWhenPushOnFallthroughFails) {
+    using Lexer = NlFallthroughPushLexer<std::string>;
+    std::string text("<@abc>");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex());
+    ASSERT_EQ(0, lexer.getPushes());
+}
+
+// NlMainFallthroughPush.nl: a pushing rule of the main context whose match ends on a character that continues no rule
+// (the 'a' after "<<") pushes its context, which reads that character.
+TEST(NanolexTest, PushingRuleOfMainContextPushesWhenItsMatchEndsOnFallthrough) {
+    using Lexer = NlMainFallthroughPushLexer<std::string>;
+    std::string text("<<a>");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_1_, lexer.lex());
+    ASSERT_EQ("<<a>", lexer.getMatchString());
+    ASSERT_EQ(1, lexer.getPops());
+    ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+}
+
+// NlMainFallthroughPush.nl: a pushing rule of the main context is accepted only once its pushed context has returned
+// successfully. Its tentative match is not an accept point: at the end of the input ("<<") or when the lexer reads past
+// it and fails ("[[y", where only "[[x" continues "[["), the attempt is unknown text.
+TEST(NanolexTest, PushingRuleOfMainContextIsNotAcceptedWithoutItsPush) {
+    using Lexer = NlMainFallthroughPushLexer<std::string>;
+    for (const std::string text : { "<<", "[[y" })
+    {
+        std::string input(text);
+        Lexer lexer(input);
+        ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex()) << "text: " << text;
+        ASSERT_EQ(text, lexer.getMatchString());
+        ASSERT_EQ(0, lexer.getPops());
+        ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+    }
+}
+
+// NlMainFallthroughPush.nl: "{{" followed by 'a' ends the match of the pushing rule on a fallthrough; Tag reads "a" then
+// fails at the end of the input. The lexer rolls back to the accepted "{" and the word counted by Tag is uncounted.
+TEST(NanolexTest, FailedPushOnFallthroughRollsBackToPreviousAccept) {
+    using Lexer = NlMainFallthroughPushLexer<std::string>;
+    std::string text("{{a");
+    Lexer lexer(text);
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_6_, lexer.lex());
+    ASSERT_EQ("{", lexer.getMatchString());
+    ASSERT_EQ(0, lexer.getWords());
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_6_, lexer.lex());
+    ASSERT_EQ("{", lexer.getMatchString());
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_4_, lexer.lex());
+    ASSERT_EQ("a", lexer.getMatchString());
+    ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
+    ASSERT_EQ(0, lexer.getWords());
+    ASSERT_EQ(0, lexer.getPops());
 }
 
 // NlComments.nl: the action of the new line rule of %context Comment counts the lines inside a multiline comment.

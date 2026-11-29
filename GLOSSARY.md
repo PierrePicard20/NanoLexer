@@ -24,7 +24,7 @@
 
 **Lexer state**: the copyable part of a generated lexer that actions see and modify: the length read so far in the current lexeme plus the user data declared with `%state`. Saved at each accept of the main context; a rollback restores the saved lexer state, undoing the effects of the actions run since.
 
-**Rollback**: returning to the last accept of the main context when it read further without a longer match, by restoring the saved lexer state.
+**Rollback**: returning to the last accept of the main context when it read further without a longer match, by restoring the saved lexer state. A pushing rule is accepted only once its pushed context has returned successfully: a match of it whose push has not run is never an accept, so a rollback never returns to it. When the push fails, the lexer does not fall back to a lower-priority rule matching the same text: as for any rule, only the highest-priority rule matching a given text can be accepted.
 
 **Reserved word**: a name used by the generated lexer (e.g. `nbRead`, `get`, context method names) that description code should not use. nanolex warns when it finds one; the library does not check.
 

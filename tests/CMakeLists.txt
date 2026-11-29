@@ -58,6 +58,8 @@ set (NL_LEXERS
 	NlTypedSkip
 	NlComments
 	NlNestedPush
+	NlFallthroughPush
+	NlMainFallthroughPush
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

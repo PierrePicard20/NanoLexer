@@ -1,5 +1,6 @@
 #include <gtest\gtest.h>
 #include "LexerFixture.h"
+#include "../include/NanoLexer.h"
 
 TEST_F(LexerFixture, Lexer01) {
     strings exprRegs{ "abc", "[a-z]+" };
@@ -188,4 +189,28 @@ TEST_F(LexerFixture, Lexer14) {
         R"regexp(s0:'"'->accept 1;
 )regexp";
     ASSERT_EQ(debugStr, expected);
+}
+
+// A pushing rule prints "push <Context>" instead of its target, on a transition into its final state as on the
+// fallthrough of its accepting state; in the main context it also prints the accepted rule.
+TEST(LexerDebugString, PushingRulesPrintTheirPushedContext) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression(R"(\<+)")->setPushContext("Tag");
+    generator.addExpression(R"(\[)")->setPushContext("Tag");
+    generator.newContext("Tag");
+    generator.addExpression("@+")->setPushContext("Name");
+    generator.addExpression(R"(\>)")->setPopAction();
+    generator.addExpression(R"(\*)")->setPushContext("Name");
+    generator.newContext("Name");
+    generator.addExpression(";")->setPopAction();
+    generator.generateLexer();
+
+    auto expected =
+R"regexp(s0:'['->push Tag accept 2;'<'->s2;
+s2:'<'->s2;else->push Tag accept 1;
+s0:'*'->push Name;'>'->pop;'@'->s3;
+s3:'@'->s3;else->push Name;
+s0:';'->pop;
+)regexp";
+    ASSERT_EQ(generator.getDebugString(), expected);
 }

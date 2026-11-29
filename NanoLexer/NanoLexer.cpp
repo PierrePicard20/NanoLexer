@@ -360,7 +360,6 @@ namespace NanoLexer
 			context->setExpRegList(std::move(expRegTrees));
 			context->ComputeLexer();
 
-			debugString += context->getDebugString(popIds);
 			lexemeCount += context->getLexemeCount();
 		}
 		// end of input and unknown text have their own cases: they never reach the default action
@@ -424,6 +423,8 @@ namespace NanoLexer
 			auto iterFailure = contextName2contextFailure.find(currentContextName);
 			std::string contextFailure = (iterFailure != contextName2contextFailure.end()) ? iterFailure->second: "";
 			source += currentContext->bodyToCpp(contextFailure, id2OnMatchCode);
+			// once its pushed contexts are known: the dump shows them
+			debugString += currentContext->getDebugString();
 		}
 		variables.emplace_back("$(PublicMembers)", publicMembers);
 		variables.emplace_back("$(ProtectedMembers)", protectedMembers);

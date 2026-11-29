@@ -52,7 +52,7 @@ namespace RegularExpression
         void    ComputeNextStates(std::map<PositionSet, State>&   m_mapState, std::vector<State*>&   listState);
         bool    removeRedundantTransitions();
         bool    replace(const State* oldState, State* newState);
-        std::string toDebugString(const std::set<int>& pops) const;
+        std::string toDebugString(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const;
 
         inline short GetId() const { return m_ident; }
         inline void setIdLexAccepted(short idLex) { if (m_idLexAccepted == -1 || idLex < m_idLexAccepted) m_idLexAccepted = idLex; }
@@ -103,6 +103,6 @@ namespace RegularExpression
         std::string declareToCpp() const;
         std::string bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode) const;
         std::string getOnMatchCode();
-        std::string getDebugString(const std::set<int>& popIds) const;
+        std::string getDebugString() const;
     };
 }
