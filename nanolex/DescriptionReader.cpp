@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <climits>
 #include <filesystem>
+#include <map>
 #include <set>
 
 namespace NanoLexer
@@ -36,6 +37,8 @@ namespace NanoLexer
 			std::string action;	// code between the braces of the action
 			std::string pushedContext;	// %push argument, empty without %push
 			bool pop;	// %pop
+			std::string lexemeName;	// %name argument, empty without %name: the library generates the name
+			bool duplicate = false;	// its name is already used in its context: not added to the generator
 		};
 
 		// The main context (first one, without name nor line) or a %context section.
@@ -497,29 +500,74 @@ namespace NanoLexer
 				}
 				Rule rule{ number, pattern, false, "", "", false };
 				auto restStart = line.find_first_not_of(" \t", end);
-				// optional context-stack command, between the pattern and the action
-				if (restStart != std::string::npos && line[restStart] == '%')
+				// optional commands, between the pattern and the action, in any order, each at most once
+				bool failed = false;
+				while (!failed && restStart != std::string::npos && line[restStart] == '%')
 				{
 					auto wordEnd = [&](std::size_t start) { return std::size_t(std::find_if(line.begin() + start, line.end(), isBlank) - line.begin()); };
 					auto commandEnd = wordEnd(restStart);
 					auto command = line.substr(restStart, commandEnd - restStart);
 					restStart = line.find_first_not_of(" \t", commandEnd);
+					// reads the argument of the command into 'argument'
+					auto readArgument = [&](const std::string& what, std::string& argument) {
+						if (restStart == std::string::npos || line[restStart] == '{' || line[restStart] == '%')
+						{
+							errors.push_back({ number, command + " expects " + what });
+							failed = true;
+							return;
+						}
+						auto argumentEnd = wordEnd(restStart);
+						argument = line.substr(restStart, argumentEnd - restStart);
+						restStart = line.find_first_not_of(" \t", argumentEnd);
+					};
+					bool repeated = false;
 					if (command == "%pop")
+					{
+						repeated = rule.pop;
 						rule.pop = true;
+					}
 					else if (command == "%push")
 					{
-						if (restStart == std::string::npos || line[restStart] == '{')
-						{
-							errors.push_back({ number, "%push expects a context name" });
-							continue;
-						}
-						auto nameEnd = wordEnd(restStart);
-						rule.pushedContext = line.substr(restStart, nameEnd - restStart);
-						restStart = line.find_first_not_of(" \t", nameEnd);
+						repeated = !rule.pushedContext.empty();
+						readArgument("a context name", rule.pushedContext);
+					}
+					else if (command == "%name")
+					{
+						repeated = !rule.lexemeName.empty();
+						readArgument("a lexeme name", rule.lexemeName);
 					}
 					else
 					{
-						errors.push_back({ number, "unknown command '" + command + "', expected %push or %pop" });
+						errors.push_back({ number, "unknown command '" + command + "', expected %name, %push or %pop" });
+						failed = true;
+					}
+					if (repeated && !failed)
+					{
+						errors.push_back({ number, "duplicate " + command + " on the rule" });
+						failed = true;
+					}
+				}
+				if (failed)
+					continue;
+				if (rule.pop && !rule.pushedContext.empty())
+				{
+					errors.push_back({ number, "%push and %pop on the same rule" });
+					continue;
+				}
+				if (!rule.lexemeName.empty())
+				{
+					std::string error;
+					if (current)
+						error = "%name only allowed on a rule of the main context, not in %context '" + context.name + "'";
+					else if (!isIdentifier(rule.lexemeName))
+						error = "invalid lexeme name '" + rule.lexemeName + "'";
+					else if (LexerGenerator::isPredefinedLexemeName(rule.lexemeName))
+						error = "lexeme name '" + rule.lexemeName + "' conflicts with the predefined lexeme '" + rule.lexemeName + "_'";
+					else if (LexerGenerator::isPositionalName(rule.lexemeName))
+						error = "lexeme name '" + rule.lexemeName + "' is reserved for generated names";
+					if (!error.empty())
+					{
+						errors.push_back({ number, error });
 						continue;
 					}
 				}
@@ -599,6 +647,28 @@ namespace NanoLexer
 					checkAction(rule.line, rule.action);
 			}
 		}
+		// A name is unique within a context: the %name of the rule, or the name the library generates for a pattern made
+		// only of letters (typically a keyword). A rule whose name is taken is not added to the generator, which would
+		// report it without the line of the first one.
+		for (auto& context : contexts)
+		{
+			bool isMain = !context.line;
+			std::map<std::string, int> nameLines;
+			for (auto& rule : context.rules)
+			{
+				auto name = rule.lexemeName.empty() ? LexerGenerator::lettersOnlyName(rule.pattern) : rule.lexemeName;
+				if (name.empty())
+					continue;
+				auto [previous, inserted] = nameLines.emplace(name, rule.line);
+				if (inserted)
+					continue;
+				rule.duplicate = true;
+				if (isMain)
+					errors.push_back({ rule.line, "duplicate lexeme name '" + name + "', already used at line " + std::to_string(previous->second) });
+				else
+					errors.push_back({ rule.line, "duplicate rule '" + name + "' in %context '" + context.name + "', already used at line " + std::to_string(previous->second) });
+			}
+		}
 		if (typeLine && !eofLine)
 			errors.push_back({ typeLine, "missing <<EOF>> action, required with %type to return a '" + returnType + "' at the end of the input" });
 		if (!isIdentifier(lexerName))
@@ -649,8 +719,10 @@ namespace NanoLexer
 				locate(context.line, [&] { generator->newContext(context.name); });
 			for (const auto& rule : context.rules)
 			{
+				if (rule.duplicate)
+					continue;	// already reported
 				locate(rule.line, [&] {
-					auto expression = generator->addExpression(rule.pattern);
+					auto expression = generator->addExpression(rule.pattern, rule.lexemeName);
 					if (!expression)
 						return;
 					if (!rule.pushedContext.empty())

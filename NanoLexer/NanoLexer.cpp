@@ -1,6 +1,7 @@
 #include <iostream>
 #include <fstream>
 #include <memory>
+#include <algorithm>
 #include "../include/NanoLexer.h"
 #include "shared.h"
 #include "LexerBuilder.h"
@@ -168,14 +169,45 @@ namespace NanoLexer
 			return &i->second;
 	}
 
+	namespace
+	{
+		const std::string positionalNamePrefix = "_lexeme_";
+	}
+
+	std::string LexerGenerator::lettersOnlyName(const std::string& expr)
+	{
+		// typically a keyword
+		auto isLetter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+		if (!expr.empty() && std::all_of(expr.begin(), expr.end(), isLetter))
+			return expr;
+		return "";
+	}
+
+	bool LexerGenerator::isPredefinedLexemeName(const std::string& name)
+	{
+		return name == "eof" || name == "unknown";
+	}
+
+	bool LexerGenerator::isPositionalName(const std::string& name)
+	{
+		return name.starts_with(positionalNamePrefix);
+	}
+
 	LexerGenerator::Expression* LexerGenerator::addExpression(const std::string& expr, const std::string& name)
 	{
 		std::string name_ = name;
 
 		if (name_.empty())
 		{
-			name_ = "_lexeme_";
-			name_ += std::to_string(lexemeId);
+			name_ = lettersOnlyName(expr);
+			// eof_ and unknown_ are already elements of the Lexeme enum, which has only main-context lexemes
+			if (isPredefinedLexemeName(name_) && std::get<0>(currentContext) == mainContextName)
+			{
+				addErrorMessage("Generated lexeme name '" + name_ + "' conflicts with the predefined lexeme '" + name_ + "_', give the expression a name");
+				return nullptr;
+			}
+			if (name_.empty())
+				name_ = positionalNamePrefix + std::to_string(lexemeId);
 		}
 		if (!checkExpressionAndName(name_, expr, *this))
 			return nullptr;

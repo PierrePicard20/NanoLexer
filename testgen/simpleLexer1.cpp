@@ -7,6 +7,8 @@ void genSimpleLexer1()
         LexerGenerator lexGen("Simple1");
 
         lexGen.addExpression("class", "class");         // a keyword
+        lexGen.addExpression("while");                  // unnamed keyword: named after itself, 'while_'
+        lexGen.addExpression("\"if\"");                 // unnamed quoted keyword: not only letters, '_lexeme_3_'
         lexGen.addExpression("[a-zA-Z0-9]+", "id");
         lexGen.addExpression("[ \t]+", "whitespace");
 

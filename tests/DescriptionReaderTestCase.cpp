@@ -22,13 +22,14 @@ namespace
         return readDescription(text, "test.nl").warnings;
     }
 
-    // Action of the n-th rule (1-based) of a description without errors; "<none>" when the rule has no action.
-    std::string actionOf(const std::string& text, int n)
+    // Action of the rule named 'name' ('_lexeme_N', or the pattern when it is made only of letters) of a description
+    // without errors; "<none>" when the rule has no action.
+    std::string actionOf(const std::string& text, const std::string& name)
     {
         auto description = readDescription(text, "test.nl");
         if (!description.errors.empty())
             return description.errors.front();
-        auto expression = description.generator->getExpression("_lexeme_" + std::to_string(n));
+        auto expression = description.generator->getExpression(name);
         if (!expression)
             return "<no rule>";
         return expression->hasOnMatchCode() ? expression->getOnMatchCode() : "<none>";
@@ -172,30 +173,30 @@ TEST(DescriptionReaderTest, ErrorsAreSortedByLine) {
 
 TEST(DescriptionReaderTest, SingleLineActionIsAttachedToItsRule) {
     auto text = "%%\nabc     { return getAcceptedLexeme(); }\ndef\n";
-    ASSERT_EQ(" return getAcceptedLexeme(); ", actionOf(text, 1));
-    ASSERT_EQ("<none>", actionOf(text, 2));
+    ASSERT_EQ(" return getAcceptedLexeme(); ", actionOf(text, "abc"));
+    ASSERT_EQ("<none>", actionOf(text, "def"));
 }
 
 TEST(DescriptionReaderTest, EmptyActionIsAnAction) {
-    ASSERT_EQ("", actionOf("%%\nabc {}\n", 1));
+    ASSERT_EQ("", actionOf("%%\nabc {}\n", "abc"));
 }
 
 TEST(DescriptionReaderTest, PatternWithBlankAndBracesIsNotAnAction) {
-    ASSERT_EQ("{}", actionOf("%%\n\"{ }\"\t{{}}\n", 1));
+    ASSERT_EQ("{}", actionOf("%%\n\"{ }\"\t{{}}\n", "_lexeme_1"));
 }
 
 TEST(DescriptionReaderTest, MultiLineActionIsAttachedToItsRule) {
     auto text = "%%\nabc {\n    if (x) { y(); }\n}\ndef { z(); }\n";
-    ASSERT_EQ("\n    if (x) { y(); }\n", actionOf(text, 1));
-    ASSERT_EQ(" z(); ", actionOf(text, 2));
+    ASSERT_EQ("\n    if (x) { y(); }\n", actionOf(text, "abc"));
+    ASSERT_EQ(" z(); ", actionOf(text, "def"));
 }
 
 TEST(DescriptionReaderTest, BracesInLiteralsAndCommentsDoNotEndAnAction) {
     std::string action = R"--( s = "}\"}"; c = '}'; d = '\''; e = '"'; // }
     /* } */ r = R"x(})" })x"; n = 1'000; )--";
     auto text = "%%\nabc {" + action + "}\ndef\n";
-    ASSERT_EQ(action, actionOf(text, 1));
-    ASSERT_EQ("<none>", actionOf(text, 2));
+    ASSERT_EQ(action, actionOf(text, "abc"));
+    ASSERT_EQ("<none>", actionOf(text, "def"));
 }
 
 TEST(DescriptionReaderTest, UnterminatedActionIsLocated) {
@@ -320,7 +321,7 @@ TEST(DescriptionReaderTest, ContextCommandErrorsAreLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %pop not allowed in the main context" }, errorsOf("%%\nabc %pop\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %push expects a context name" }, errorsOf("%%\nabc %push\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %push expects a context name" }, errorsOf("%%\nabc %push { x; }\n"));
-    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown command '%begin', expected %push or %pop" }, errorsOf("%%\nabc %begin C\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown command '%begin', expected %name, %push or %pop" }, errorsOf("%%\nabc %begin C\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl(4): unexpected text after the pattern: '%pop x'" },
               errorsOf("%%\na %push C\n%context C\nb %pop x\n"));
 }
@@ -485,4 +486,67 @@ TEST(DescriptionReaderTest, DescriptionWithOnlyReservedWordWarningsYieldsGenerat
     ASSERT_EQ(std::vector<std::string>{}, description.errors);
     ASSERT_EQ(3u, description.warnings.size());
     ASSERT_TRUE(description.generator);
+}
+
+TEST(DescriptionReaderTest, NamedRulesMatchHandBuiltGenerator) {
+    std::string expected;
+    {
+        LexerGenerator handBuilt("ReaderHandBuilt");
+        handBuilt.addExpression("[a-z]+", "word");
+        handBuilt.addExpression("if");
+        handBuilt.addExpression("/\\*", "comment")->setPushContext("C");
+        handBuilt.addExpression("\\\"", "string")->setPushContext("C")->addOnMatchCode(" x; ");
+        handBuilt.addExpression("[0-9]+");
+        handBuilt.addExpression("\\(", "open")->setPushContext("C")->addOnMatchCode(" y; ");
+        handBuilt.addExpression("\\[", "bracket")->setPushContext("C");
+        handBuilt.newContext("C");
+        handBuilt.addExpression("end")->setPopAction();
+        expected = debugStringOf(handBuilt);
+    }
+    auto description = readDescription("%%\n[a-z]+ %name word\nif\n/\\* %push C %name comment\n\\\" %name string %push C { x; }\n"
+                                       "[0-9]+\n\\( %push C %name open { y; }\n\\[ %name bracket %push C\n%context C\nend %pop\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_NE(nullptr, description.generator->getExpression("end"));   // getExpression() only finds the rules of the last context
+    ASSERT_EQ(expected, debugStringOf(*description.generator));
+}
+
+TEST(DescriptionReaderTest, NameCommandErrorsAreLocated) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %name expects a lexeme name" }, errorsOf("%%\nabc %name\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %name expects a lexeme name" }, errorsOf("%%\nabc %name { x; }\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): %name expects a lexeme name" }, errorsOf("%%\nabc %name %push C\n%context C\nb %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): invalid lexeme name '1abc'" }, errorsOf("%%\nabc %name 1abc\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): lexeme name 'eof' conflicts with the predefined lexeme 'eof_'" }, errorsOf("%%\nabc %name eof\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_'" },
+              errorsOf("%%\nabc %name unknown\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): lexeme name '_lexeme_2' is reserved for generated names" },
+              errorsOf("%%\nabc %name _lexeme_2\n[0-9]+\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): %name only allowed on a rule of the main context, not in %context 'C'" },
+              errorsOf("%%\na %push C\n%context C\nb %pop %name close\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): duplicate %name on the rule" }, errorsOf("%%\nabc %name a %name b\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): duplicate %push on the rule" }, errorsOf("%%\nabc %push C %push C\n%context C\nb %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): duplicate %pop on the rule" }, errorsOf("%%\na %push C\n%context C\nb %pop %pop\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(4): %push and %pop on the same rule" }, errorsOf("%%\na %push C\n%context C\nb %pop %push C\nc %pop\n"));
+}
+
+TEST(DescriptionReaderTest, DuplicateRuleNamesAreLocated) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): duplicate lexeme name 'word', already used at line 2" },
+              errorsOf("%%\n[a-z]+ %name word\n[0-9]+ %name word\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): duplicate lexeme name 'if', already used at line 2" }, errorsOf("%%\nif\nif\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): duplicate lexeme name 'if', already used at line 2" },
+              errorsOf("%%\n[a-z]+ %name if\nif\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): duplicate lexeme name 'if', already used at line 2" },
+              errorsOf("%%\nif\n[a-z]+ %name if\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(5): duplicate rule 'end' in %context 'C', already used at line 4" },
+              errorsOf("%%\na %push C\n%context C\nend %pop\nend\n"));
+    // the same word in two contexts is not a duplicate
+    ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\nend %push C\n%context C\nend %pop\n"));
+}
+
+// a rule made of the word 'eof' or 'unknown' would be the predefined lexeme: the library error is located at the rule
+TEST(DescriptionReaderTest, WordRuleNamedLikePredefinedLexemeIsLocated) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): Generated lexeme name 'eof' conflicts with the predefined lexeme 'eof_', give the expression a name" },
+              errorsOf("%%\nabc\neof\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): Generated lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_', give the expression a name" },
+              errorsOf("%%\nunknown\n"));
+    ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\nabc\neof %name endOfFile\n"));
 }

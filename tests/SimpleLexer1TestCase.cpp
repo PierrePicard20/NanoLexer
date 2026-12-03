@@ -42,3 +42,15 @@ TEST(LexerTest1, TestKeyword) {
                                                         , {Lexer::Lexeme::id_, "world"} };
     checkLexemes<Lexer, Lexer::Lexeme>(text, expectedLexemes);
 }
+
+// an unnamed expression made only of letters is named after itself; any other unnamed expression gets '_lexeme_N'
+TEST(LexerTest1, UnnamedExpressionNames) {
+    std::string text = "while if";
+    std::vector<Token<Lexer::Lexeme>> expectedLexemes = { {Lexer::Lexeme::while_, "while"}
+                                                        , {Lexer::Lexeme::whitespace_, " "}
+                                                        , {Lexer::Lexeme::_lexeme_3_, "if"} };
+    checkLexemes<Lexer, Lexer::Lexeme>(text, expectedLexemes);
+    Lexer lexer(text);
+    ASSERT_STREQ("while", lexer.getLexemeName(Lexer::Lexeme::while_));
+    ASSERT_STREQ("_lexeme_3", lexer.getLexemeName(Lexer::Lexeme::_lexeme_3_));
+}

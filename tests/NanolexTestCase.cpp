@@ -12,6 +12,7 @@
 #include <NlNestedPushLexer.h>
 #include <NlFallthroughPushLexer.h>
 #include <NlMainFallthroughPushLexer.h>
+#include <NlNamesLexer.h>
 #include "checkLexemes.h"
 #include <chrono>
 #include <cstdlib>
@@ -302,4 +303,21 @@ TEST(NanolexTest, CliPrintsWarningsAndSucceeds) {
     ASSERT_NE(std::string::npos, stderrText.find(expected)) << stderrText;
     ASSERT_TRUE(std::filesystem::exists(dir / "NlCliWarningLexer.h"));
     std::filesystem::remove_all(dir);
+}
+
+// NlNames.nl: a rule named with %name has the enum element 'name_' (C++ keywords included); an unnamed rule whose pattern is
+// made only of letters is named after its pattern; any other unnamed rule keeps '_lexeme_N_'.
+TEST(NanolexTest, RulesAreNamedByNameCommandOrByLettersOnlyPattern) {
+    using Lexer = NlNamesLexer<std::string>;
+    std::vector<Token<Lexer::Lexeme>> expectedLexemes = {
+        {Lexer::Lexeme::if_, "if"}, {Lexer::Lexeme::loop_, "while"}, {Lexer::Lexeme::_lexeme_3_, "else"},
+        {Lexer::Lexeme::word_, "abc"}, {Lexer::Lexeme::_lexeme_6_, "12"}, {Lexer::Lexeme::comment_, "/* x */"},
+        {Lexer::Lexeme::string_, "\"s t\""}, {Lexer::Lexeme::for_, "for"} };
+    checkLexemes<Lexer, Lexer::Lexeme>("if while else abc 12 /* x */ \"s t\" for", expectedLexemes);
+    std::string text("if");
+    Lexer lexer(text);
+    ASSERT_STREQ("if", lexer.getLexemeName(Lexer::Lexeme::if_));
+    ASSERT_STREQ("loop", lexer.getLexemeName(Lexer::Lexeme::loop_));
+    ASSERT_STREQ("while", lexer.getLexemeExpression(Lexer::Lexeme::loop_));
+    ASSERT_STREQ("comment", lexer.getLexemeName(Lexer::Lexeme::comment_));
 }

@@ -71,8 +71,18 @@ namespace NanoLexer
 		LexerGenerator(const std::string& name, bool throwEarly=false);
 		~LexerGenerator();
 
-		// Create a new expression associated with the current context.
+		// Create a new expression associated with the current context. 'name' is the lexeme name (Lexeme enum element
+		// 'name_'); when empty, an expression made only of letters is its own name ("if" gives 'if_'), any other gets
+		// '_lexeme_N', N counting the expressions added so far. A name is unique within a context.
 		Expression* addExpression(const std::string& expr, const std::string& name="");
+
+		// Name generated for an unnamed expression whose name does not depend on its position: the expression itself
+		// when it is made only of letters, else empty (the expression gets '_lexeme_N').
+		static std::string lettersOnlyName(const std::string& expr);
+		// True for the names of the predefined lexemes ('eof', 'unknown'), already elements of the Lexeme enum.
+		static bool isPredefinedLexemeName(const std::string& name);
+		// True for a name of the form of the '_lexeme_N' generated names.
+		static bool isPositionalName(const std::string& name);
 
 		// Create a new expression associated with the current context. A verbatim expression means that no special character 
 		// will be interpreted (useful for example for regular expression describing operators).

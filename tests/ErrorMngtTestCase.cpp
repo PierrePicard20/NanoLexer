@@ -135,3 +135,34 @@ TEST(ErrorTest, UnknownActionOutsideMainContext) {
     lexGen.newContext("myContext");
     CHECK_NANOLEXEREXCEPTION(lexGen.addOnUnknown("return Token();"), "Unknown text action (addOnUnknown()) only allowed in the main context, use addOnCurrentContextFailure() in context 'myContext'");
 }
+
+// an unnamed expression made only of letters is named after itself
+TEST(ErrorTest, LettersOnlyExpressionIsItsOwnName) {
+    LexerGenerator lexGen("test", true);
+    lexGen.addExpression("[a-z]+");
+    lexGen.addExpression("\"if\"");
+    lexGen.addExpression("While");
+    ASSERT_NE(nullptr, lexGen.getExpression("_lexeme_1"));
+    ASSERT_NE(nullptr, lexGen.getExpression("_lexeme_2"));
+    ASSERT_NE(nullptr, lexGen.getExpression("While"));
+    lexGen.addExpression("[0-9]+");
+    ASSERT_NE(nullptr, lexGen.getExpression("_lexeme_4"));    // the numbering counts the named expressions
+}
+
+TEST(ErrorTest, DuplicateLettersOnlyExpression) {
+    LexerGenerator lexGen("test", true);
+    lexGen.addExpression("[a-z]+", "if");
+    CHECK_NANOLEXEREXCEPTION(lexGen.addExpression("if"), "Duplicate expression 'if' in context 'main_context'");
+}
+
+// eof_ and unknown_ are predefined elements of the Lexeme enum
+TEST(ErrorTest, LettersOnlyExpressionNamedLikePredefinedLexeme) {
+    LexerGenerator lexGen("test", true);
+    CHECK_NANOLEXEREXCEPTION(lexGen.addExpression("eof"), "Generated lexeme name 'eof' conflicts with the predefined lexeme 'eof_', give the expression a name");
+    CHECK_NANOLEXEREXCEPTION(lexGen.addExpression("unknown"), "Generated lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_', give the expression a name");
+    lexGen.addExpression("eof", "endOfFile");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("eof")->setPopAction();    // not a lexeme: no conflict outside the main context
+    ASSERT_NE(nullptr, lexGen.getExpression("eof"));
+}

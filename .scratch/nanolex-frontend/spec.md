@@ -113,6 +113,7 @@ Newline     \n|(\r\n)
 | `%type T` (rules) | new `setReturnType` |
 | pattern (any context) | `addExpression` (quoted literals rely on the regex syntax's own `"..."`, so `addVerbatimExpression` is not used) |
 | `%push C` / `%pop` | `setPushContext` / `setPopAction` |
+| `%name X` after a pattern (main context only) | name argument of `addExpression` |
 | `{ action }` | `addOnMatchCode` |
 | `%context C` | `newContext` |
 | `%default { ... }` | `addDefaultMainContextOnMatch` |
@@ -121,7 +122,7 @@ Newline     \n|(\r\n)
 | `<<UNKNOWN>> { ... }` in a `%context` section | `addOnCurrentContextFailure` |
 | user code section | new `addMembers` |
 
-Rule names are not written in the description file; the reader generates internal expression names (the library requires one). A trailing `%%` with an empty user code section is allowed.
+A main-context rule may name its lexeme with `%name X` between the pattern and the action (`Lexeme::X_`); the commands `%name`, `%push` and `%pop` may come in any order, each at most once. Without `%name`, the reader passes no name and the library generates one: the pattern itself when it is made only of letters (`if` gives `Lexeme::if_`), else `_lexeme_N`. See `.scratch/lexeme-naming/issues/01-name-and-ignored-rules.md`. A trailing `%%` with an empty user code section is allowed.
 
 **Description-file lexical rules (as in Lex)**
 

@@ -12,6 +12,8 @@
 
 **Lexeme**: a unit of text matched by a main-context rule and reported by the lexer.
 
+**Lexeme name**: the identifier of a main-context rule's lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
+
 **Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.
 
 **Default action**: the action run for a main-context lexeme whose rule has no action of its own.
