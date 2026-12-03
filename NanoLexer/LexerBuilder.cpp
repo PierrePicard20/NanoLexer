@@ -155,9 +155,8 @@ namespace RegularExpression
         return changed;
     }
 
-    std::string State::toDebugString(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const
+    std::string State::toDebugString(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const
     {
-        auto isMainContext = (pops.size() == 0);
         // "push <Context>" for a pushing rule, followed in the main context by the rule accepted once the push succeeds
         auto pushStr = [&](int idLex) {
             std::string str = "push " + pushCtx.find(idLex)->second->getName();
@@ -292,13 +291,12 @@ namespace RegularExpression
         return false;
     }
 
-    std::string State::toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const
+    std::string State::toCpp(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const
     {
         std::ostringstream scode;
         int indent = 2;
         int singleCharCount = 0;
         int otherSetCount = 0;
-        auto isMainContext = (pops.size() == 0);
 
         if (isReferenced())
         {
@@ -478,8 +476,8 @@ namespace RegularExpression
 
     //////////////////////////////////////////////////////////////////////////
 
-    LexerContext::LexerContext(const std::string& name, int lexemeCount, const std::set<int>& pops)
-        :m_pops(pops)
+    LexerContext::LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops)
+        :m_isMain(isMain), m_pops(pops)
     {
         m_phead = nullptr;
         m_name = name;
@@ -493,6 +491,7 @@ namespace RegularExpression
         m_states = std::move(ctx.m_states);
         m_AcceptState = std::move(ctx.m_AcceptState);
         m_name = std::move(ctx.m_name);
+        m_isMain = ctx.m_isMain;
         m_lexemeCount = ctx.m_lexemeCount; ctx.m_lexemeCount = 0;
         m_pops = std::move(ctx.m_pops);
         m_mapPush = std::move(ctx.m_mapPush);
@@ -624,7 +623,7 @@ namespace RegularExpression
         std::ostringstream scode;
         int indent = 2;
         int cpt = 0;
-        auto isMainContext = (m_pops.size() == 0);
+        auto isMainContext = m_isMain;
 
         // Labels of state 0 targeted by the code of a sub context: state0 after a match that does not pop (the next match
         // starts with the next character), state0_noread when the character just read does not continue the match of an
@@ -657,7 +656,7 @@ namespace RegularExpression
         {
             if (state->getTransitions().size())
             {
-                scode << state->toCpp(m_pops, m_mapPush, id2OnMatchCode, withState0, withNoread, onFailure.size()>0);
+                scode << state->toCpp(m_isMain, m_pops, m_mapPush, id2OnMatchCode, withState0, withNoread, onFailure.size()>0);
                 cpt++;
             }
         }
@@ -708,7 +707,7 @@ namespace RegularExpression
         for (auto state : getStates())
         {
             if (state->getTransitions().size())
-                debug += state->toDebugString(m_pops, m_mapPush) + "\n";
+                debug += state->toDebugString(m_isMain, m_pops, m_mapPush) + "\n";
         }
         return debug;
     }

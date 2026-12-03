@@ -333,6 +333,8 @@ TEST(DescriptionReaderTest, ContextDeclarationErrorsAreLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(3): invalid context name 'main_context'" }, errorsOf("%%\na\n%context main_context\nb %pop\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl(3): no rule in %context 'C'" }, errorsOf("%%\na %push C\n%context C\n<<UNKNOWN>> {}\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl: no rule in the main context" }, errorsOf("%%\n%context C\nb %pop\n"));
+    // a %context with rules returns only through a %pop rule; a %context without rule only reports that it has none
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(3): no %pop rule in %context 'C'" }, errorsOf("%%\na %push C\n%context C\nb\nc %push C\n"));
     ASSERT_EQ(std::vector<std::string>{ "test.nl(1): unknown directive '%context'" }, errorsOf("%context C\n%%\na\n"));
 }
 

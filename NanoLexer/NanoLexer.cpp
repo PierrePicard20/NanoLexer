@@ -354,7 +354,10 @@ namespace NanoLexer
 				expRegTrees.push_back(std::move(concatNode));
 				id++;
 			}
-			auto pair = contexts.emplace(contextName, std::make_shared<RegularExpression::LexerContext>(contextName, (int)expressions.size(), popIds));
+			// a pushed context returns to its caller only through a pop rule: without one, it can only fail
+			if (!isMainContext && popIds.empty())
+				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
+			auto pair = contexts.emplace(contextName, std::make_shared<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds));
 			assert(pair.second);
 			auto context = pair.first->second;
 			context->setExpRegList(std::move(expRegTrees));

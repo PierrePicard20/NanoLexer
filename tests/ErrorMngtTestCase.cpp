@@ -40,6 +40,33 @@ TEST(ErrorTest, TestPopError) {
     CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Cannot set a pop action in main context on expression 'hello'");
 }
 
+// a pushed context can only return through a pop rule: without one, it always fails
+TEST(ErrorTest, TestContextWithoutPop) {
+    LexerGenerator lexGen("test", true);
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("b");
+    CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Context 'C' has no pop rule (setPopAction())");
+}
+
+// a pop rule whose expression is invalid is still a pop rule: only the syntax error is reported
+TEST(ErrorTest, TestInvalidPopRuleReportsOnlySyntaxError) {
+    LexerGenerator lexGen("test", false);
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("b");
+    lexGen.addExpression("c|(d]", "invalidPop")->setPopAction();
+    try
+    {
+        lexGen.generateLexer();
+        FAIL() << "Expected NanoLexerException";
+    }
+    catch (const NanoLexerException& e)
+    {
+        ASSERT_EQ(std::vector<std::string>{ "syntax error at row 5 in expression 'invalidPop'" }, e.getMessages());
+    }
+}
+
 TEST(ErrorTest, TestExpressionSyntaxError) {
     LexerGenerator lexGen("test", true);
     CHECK_NANOLEXEREXCEPTION(lexGen.addExpression("a|(b]|c", "myExpression"), "syntax error at row 5 in expression 'myExpression'");

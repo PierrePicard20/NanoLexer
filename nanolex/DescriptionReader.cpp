@@ -582,6 +582,10 @@ namespace NanoLexer
 				checkAction(context.unknownLine, context.unknownAction);
 			if (!isMain && context.valid && context.rules.empty() && parsed)
 				errors.push_back({ context.line, "no rule in %context '" + context.name + "'" });
+			// a %context returns to the rule that pushed it only through a %pop rule: without one, it can only fail
+			if (!isMain && context.valid && !context.rules.empty() && parsed
+				&& std::none_of(context.rules.begin(), context.rules.end(), [](const Rule& rule) { return rule.pop; }))
+				errors.push_back({ context.line, "no %pop rule in %context '" + context.name + "'" });
 			for (const auto& rule : context.rules)
 			{
 				if (rule.pop && isMain)

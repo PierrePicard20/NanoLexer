@@ -52,7 +52,7 @@ namespace RegularExpression
         void    ComputeNextStates(std::map<PositionSet, State>&   m_mapState, std::vector<State*>&   listState);
         bool    removeRedundantTransitions();
         bool    replace(const State* oldState, State* newState);
-        std::string toDebugString(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const;
+        std::string toDebugString(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const;
 
         inline short GetId() const { return m_ident; }
         inline void setIdLexAccepted(short idLex) { if (m_idLexAccepted == -1 || idLex < m_idLexAccepted) m_idLexAccepted = idLex; }
@@ -64,7 +64,7 @@ namespace RegularExpression
         inline const PositionSet& getPositions() const { return m_positions; }
 
         bool IsRecursiveState() const;
-        std::string toCpp(const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const;
+        std::string toCpp(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const;
     };
 
     class LexerContext
@@ -78,13 +78,14 @@ namespace RegularExpression
         // if m_AcceptState[i]=n => the state i is an accept state for the lexeme of id n.
 
         std::string	    m_name;
+        bool            m_isMain;   // the main context, the one lex() starts from
         int             m_lexemeCount;
         std::set<int>   m_pops;     // only for sub contexts, contains lexeme ids
         std::map<int, LexerContext*>    m_mapPush;  // lexeme id => context to be pushed
         std::string     onMatchCode;
 
     public:
-        LexerContext(const std::string& name, int lexemeCount, const std::set<int>& pops);
+        LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops);
         LexerContext(const LexerContext& ctx) = delete;
         LexerContext(LexerContext&& cts) noexcept;
 
