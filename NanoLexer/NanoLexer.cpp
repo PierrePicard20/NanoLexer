@@ -314,8 +314,9 @@ namespace NanoLexer
 
 	void LexerGenerator::generateLexer()
 	{
-		// if there is expressions in the current context, then we add that context
-		if (std::get<1>(currentContext).size())
+		// a context declared by newContext() is built even without rules, so that it is reported below;
+		// the main context is added only if it has rules
+		if (std::get<1>(currentContext).size() || std::get<0>(currentContext) != mainContextName)
 			closeContext();
 
 		int id = 1;
@@ -390,8 +391,10 @@ namespace NanoLexer
 				expRegTrees.push_back(std::move(concatNode));
 				id++;
 			}
+			if (!isMainContext && expressions.empty())
+				addErrorMessage("Context '" + contextName + "' has no rule");
 			// a pushed context returns to its caller only through a pop rule: without one, it can only fail
-			if (!isMainContext && popIds.empty())
+			else if (!isMainContext && popIds.empty())
 				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
 			auto pair = contexts.emplace(contextName, std::make_shared<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds));
 			assert(pair.second);

@@ -178,6 +178,65 @@ TEST(ErrorTest, TestContextWithoutPop) {
     CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Context 'C' has no pop rule (setPopAction())");
 }
 
+// the last context declared is built even without rules: a push to it is never silently dropped
+TEST(ErrorTest, TestEmptyLastContext) {
+    LexerGenerator lexGen("test", true);
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Context 'C' has no rule");
+}
+
+TEST(ErrorTest, TestEmptyLastContextCollected) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    ASSERT_EQ(std::vector<std::string>{ "Context 'C' has no rule" }, generationErrors(lexGen));
+}
+
+// an empty context followed by another one gets the same message, and no missing pop rule message
+TEST(ErrorTest, TestEmptyContextFollowedByContext) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.addExpression("b")->setPushContext("D");
+    lexGen.newContext("C");
+    lexGen.newContext("D");
+    lexGen.addExpression("d")->setPopAction();
+    ASSERT_EQ(std::vector<std::string>{ "Context 'C' has no rule" }, generationErrors(lexGen));
+}
+
+TEST(ErrorTest, TestEmptyLastContextNotPushed) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a");
+    lexGen.newContext("C");
+    ASSERT_EQ(std::vector<std::string>{ "Context 'C' has no rule" }, generationErrors(lexGen));
+}
+
+TEST(ErrorTest, TestEmptyContextWithUnknownContext) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("Missing");
+    lexGen.addExpression("b")->setPushContext("C");
+    lexGen.newContext("C");
+    std::vector<std::string> expected{ "Unknown context name : 'Missing'", "Context 'C' has no rule" };
+    ASSERT_EQ(expected, generationErrors(lexGen));
+}
+
+// an empty duplicate context is dropped: only the duplicate is reported
+TEST(ErrorTest, TestEmptyLastDuplicateContext) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("b")->setPopAction();
+    lexGen.newContext("C");
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'C'" }, generationErrors(lexGen));
+}
+
+TEST(ErrorTest, TestEmptyLastDuplicateMainContext) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a");
+    lexGen.newContext("main_context");
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'main_context'" }, generationErrors(lexGen));
+}
+
 // a pop rule whose expression is invalid is still a pop rule: only the syntax error is reported
 TEST(ErrorTest, TestInvalidPopRuleReportsOnlySyntaxError) {
     LexerGenerator lexGen("test", false);

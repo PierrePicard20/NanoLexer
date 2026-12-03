@@ -31,6 +31,9 @@ std::string LexerFixture::generateDebugStrMultiContext(const std::vector<strings
     auto iterPopSet = popIds.begin();
     for (const auto& arrayStr : expressions)
     {
+        // the first set of expressions is the main context
+        if (ctx > 1)
+            generator.newContext(name + std::to_string(ctx));
         for (const auto& str : arrayStr)
         {
             auto* expr = generator.addExpression(str, exprName+std::to_string(i));
@@ -40,7 +43,6 @@ std::string LexerFixture::generateDebugStrMultiContext(const std::vector<strings
         }
         iterPopSet++;
         ctx++;
-        generator.newContext(name + std::to_string(ctx));
     }
     generator.generateLexer();
     return generator.getDebugString();
