@@ -214,3 +214,20 @@ s0:';'->pop;
 )regexp";
     ASSERT_EQ(generator.getDebugString(), expected);
 }
+
+// In a pushed context, a transition into the final state of a plain rule goes back to the start state of the context:
+// only a pop rule prints "pop".
+TEST(LexerDebugString, PlainRulesOfPushedContextPrintStartState) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression("x")->setPushContext("C");
+    generator.newContext("C");
+    generator.addExpression("a");
+    generator.addExpression("b")->setPopAction();
+    generator.generateLexer();
+
+    auto expected =
+R"regexp(s0:'x'->push C accept 1;
+s0:'b'->pop;'a'->s0;
+)regexp";
+    ASSERT_EQ(generator.getDebugString(), expected);
+}

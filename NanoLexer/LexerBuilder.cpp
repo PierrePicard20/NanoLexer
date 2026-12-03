@@ -184,9 +184,14 @@ namespace RegularExpression
             {
                 debug += "->" + pushStr(nextState->getIdLexAccepted());
             }
-            else if (pops.size())
+            else if (pops.find(nextState->getIdLexAccepted()) != pops.end())
             {
                 debug += "->pop";
+            }
+            else if (!isMainContext)
+            {
+                // a plain rule of a pushed context goes back to the start state of its context
+                debug += "->s0";
             }
             else if (nextState->getIdLexAccepted()>=0)
             {
