@@ -201,7 +201,7 @@ namespace NanoLexer
 		{
 			name_ = lettersOnlyName(expr);
 			// eof_ and unknown_ are already elements of the Lexeme enum, which has only main-context lexemes
-			if (isPredefinedLexemeName(name_) && std::get<0>(currentContext) == mainContextName)
+			if (isPredefinedLexemeName(name_) && std::get<0>(currentContext) == mainContextName && !isCurrentContextDuplicate)
 			{
 				addErrorMessage("Generated lexeme name '" + name_ + "' conflicts with the predefined lexeme '" + name_ + "_', give the expression a name");
 				return nullptr;
@@ -274,16 +274,20 @@ namespace NanoLexer
 
 	void LexerGenerator::newContext(const std::string& name)
 	{
-		closeContext();
-		if (contextNames.find(name) != contextNames.end())
+		// the main context is declared by the constructor, but is not in contextNames: it cannot be pushed
+		auto isDuplicate = (name == mainContextName || contextNames.find(name) != contextNames.end());
+		if (isDuplicate)
 		{
 			std::string msg = "Duplicate context name : '";
 			msg += name;
 			msg += "'";
-			addErrorMessage(msg);
+			addErrorMessage(msg);	// with throwEarly, throws before the current context is closed
 		}
+		closeContext();
 		std::get<0>(currentContext) = name;
-		contextNames.insert(name);
+		isCurrentContextDuplicate = isDuplicate;
+		if (!isDuplicate)
+			contextNames.insert(name);
 	}
 
 	std::string normalizeExpression(const std::string& expr)
@@ -594,6 +598,8 @@ namespace NanoLexer
 	}
 	void LexerGenerator::addOnCurrentContextFailure(const std::string& code)
 	{
+		if (isCurrentContextDuplicate)
+			return;	// the duplicate is already reported, and must not change the context declared first
 		contextName2contextFailure.emplace(std::get<0>(currentContext), code);
 	}
 
@@ -610,6 +616,8 @@ namespace NanoLexer
 
 	void LexerGenerator::addOnEof(const std::string& code)
 	{
+		if (isCurrentContextDuplicate)
+			return;	// the duplicate is already reported, and must not change the context declared first
 		if (std::get<0>(currentContext) != mainContextName)
 		{
 			addErrorMessage("End of input action (addOnEof()) only allowed in the main context, not in context '" + std::get<0>(currentContext) + "'");
@@ -621,6 +629,8 @@ namespace NanoLexer
 
 	void LexerGenerator::addOnUnknown(const std::string& code)
 	{
+		if (isCurrentContextDuplicate)
+			return;	// the duplicate is already reported, and must not change the context declared first
 		if (std::get<0>(currentContext) != mainContextName)
 		{
 			addErrorMessage("Unknown text action (addOnUnknown()) only allowed in the main context, use addOnCurrentContextFailure() in context '" + std::get<0>(currentContext) + "'");
@@ -634,7 +644,12 @@ namespace NanoLexer
 
 	void LexerGenerator::closeContext()
 	{
-		contextsData.emplace_back(std::move(currentContext));
+		// the duplicate is already reported: its rules are dropped so that each context name is built once
+		if (isCurrentContextDuplicate)
+			std::get<1>(currentContext).clear();
+		else
+			contextsData.emplace_back(std::move(currentContext));
+		isCurrentContextDuplicate = false;
 	}
 
 	LexerGenerator::Expression* LexerGenerator::add2CurrentContext(const std::string& name, const std::string& expr)

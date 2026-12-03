@@ -28,6 +28,101 @@ TEST(ErrorTest, TestDuplicateContext) {
     CHECK_NANOLEXEREXCEPTION(lexGen.newContext("myContext"), "Duplicate context name : 'myContext'");
 }
 
+static std::vector<std::string> generationErrors(LexerGenerator& lexGen)
+{
+    try
+    {
+        lexGen.generateLexer();
+    }
+    catch (const NanoLexerException& e)
+    {
+        return e.getMessages();
+    }
+    return {};
+}
+
+// without throwEarly, the duplicate is reported when generateLexer() ends, not by a crash
+TEST(ErrorTest, TestDuplicateContextCollected) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("b")->setPopAction();
+    lexGen.newContext("C");
+    lexGen.addExpression("c")->setPopAction();
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'C'" }, generationErrors(lexGen));
+}
+
+// the rules of the duplicate are ignored: its missing pop rule is not reported, the other errors are
+TEST(ErrorTest, TestDuplicateContextWithOtherErrors) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.addExpression("b")->setPushContext("Missing");
+    lexGen.newContext("C");
+    lexGen.addExpression("c")->setPopAction();
+    lexGen.newContext("C");
+    lexGen.addExpression("d");
+    std::vector<std::string> expected{ "Duplicate context name : 'C'", "Unknown context name : 'Missing'" };
+    ASSERT_EQ(expected, generationErrors(lexGen));
+}
+
+TEST(ErrorTest, TestDuplicateMainContext) {
+    LexerGenerator lexGen("test", true);
+    lexGen.addExpression("a");
+    CHECK_NANOLEXEREXCEPTION(lexGen.newContext("main_context"), "Duplicate context name : 'main_context'");
+}
+
+TEST(ErrorTest, TestDuplicateMainContextCollected) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a");
+    lexGen.newContext("main_context");
+    lexGen.addExpression("b");
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'main_context'" }, generationErrors(lexGen));
+}
+
+// what follows a duplicate is ignored: its end of input and unknown text actions are not checked
+TEST(ErrorTest, TestDuplicateContextActionsIgnored) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("b")->setPopAction();
+    lexGen.newContext("C");
+    lexGen.addOnEof("return Lexeme::eof_;");
+    lexGen.addOnUnknown("return Lexeme::unknown_;");
+    lexGen.addOnCurrentContextFailure("return false;");
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'C'" }, generationErrors(lexGen));
+}
+
+// a duplicate main context is not the main context: its rules may use the predefined lexeme names
+TEST(ErrorTest, TestDuplicateMainContextPredefinedName) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a");
+    lexGen.newContext("main_context");
+    lexGen.addExpression("eof");
+    ASSERT_EQ(std::vector<std::string>{ "Duplicate context name : 'main_context'" }, generationErrors(lexGen));
+}
+
+// with throwEarly, the rejected newContext() leaves the generator as it was: the main context stays open
+TEST(ErrorTest, TestDuplicateMainContextKeepsState) {
+    LexerGenerator lexGen("dupMainKeepsState", true);
+    lexGen.addExpression("keep1");
+    EXPECT_THROW(lexGen.newContext("main_context"), NanoLexerException);
+    lexGen.addExpression("keep2");
+    lexGen.generateLexer();
+
+    LexerGenerator reference("dupMainKeepsStateReference", true);
+    reference.addExpression("keep1");
+    reference.addExpression("keep2");
+    reference.generateLexer();
+    ASSERT_EQ(reference.getDebugString(), lexGen.getDebugString());
+}
+
+// the main context is declared, but cannot be pushed
+TEST(ErrorTest, TestPushMainContext) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("main_context");
+    ASSERT_EQ(std::vector<std::string>{ "Unknown context name : 'main_context'" }, generationErrors(lexGen));
+}
+
 TEST(ErrorTest, TestUnresolvedContext) {
     LexerGenerator lexGen("test", true);
     lexGen.addExpression("hello", "hello")->setPushContext("myContext");

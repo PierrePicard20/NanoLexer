@@ -226,6 +226,7 @@ namespace NanoLexer
 		std::set<std::string>																	contextNames;
 		std::vector<std::tuple<std::string, std::vector<std::pair<std::string, Expression>>>>	contextsData;
 		std::tuple<std::string, std::vector<std::pair<std::string, Expression>>>				currentContext;
+		bool																					isCurrentContextDuplicate = false;	// declared again by newContext(), only with throwEarly == false
 		std::map<std::string, Expression>														macros;
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
