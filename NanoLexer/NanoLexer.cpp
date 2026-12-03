@@ -445,9 +445,9 @@ namespace NanoLexer
 				{
 					auto& pushedContextName = expr.second.getPushedContext();
 					auto iter = contexts.find(pushedContextName);
-					assert(iter != contexts.end());
-					auto pushedContext = iter->second;
-					currentContext->addPushContext(id, pushedContext.get());
+					// an unknown context is already reported by the first loop: the error is thrown at the end
+					if (iter != contexts.end())
+						currentContext->addPushContext(id, iter->second.get());
 				}
 				// main-context actions are emitted in lex(), the other ones in their context method
 				if (currentContextName != mainContextName && expr.second.hasMatchCode)

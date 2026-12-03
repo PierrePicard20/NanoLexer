@@ -34,6 +34,40 @@ TEST(ErrorTest, TestUnresolvedContext) {
     CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Unknown context name : 'myContext'");
 }
 
+// without throwEarly, the unknown context is reported when generateLexer() ends, not by a crash
+TEST(ErrorTest, TestUnresolvedContextCollected) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("hello", "hello")->setPushContext("myContext");
+    try
+    {
+        lexGen.generateLexer();
+        FAIL() << "Expected NanoLexerException";
+    }
+    catch (const NanoLexerException& e)
+    {
+        ASSERT_EQ(std::vector<std::string>{ "Unknown context name : 'myContext'" }, e.getMessages());
+    }
+}
+
+// the unknown context does not hide the other errors of the same call
+TEST(ErrorTest, TestUnresolvedContextWithOtherErrors) {
+    LexerGenerator lexGen("test");
+    lexGen.addExpression("a")->setPushContext("Missing");
+    lexGen.addExpression("b")->setPushContext("C");
+    lexGen.newContext("C");
+    lexGen.addExpression("c");
+    try
+    {
+        lexGen.generateLexer();
+        FAIL() << "Expected NanoLexerException";
+    }
+    catch (const NanoLexerException& e)
+    {
+        std::vector<std::string> expected{ "Unknown context name : 'Missing'", "Context 'C' has no pop rule (setPopAction())" };
+        ASSERT_EQ(expected, e.getMessages());
+    }
+}
+
 TEST(ErrorTest, TestPopError) {
     LexerGenerator lexGen("test", true);
     lexGen.addExpression("hello", "hello")->setPopAction();
