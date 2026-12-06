@@ -16,6 +16,7 @@
 #endif YYDEBUG
 
 #include "../../NanoLexer/LexerTreeNode.h"
+#include "../../NanoLexer/shared.h"
 
 void initLexer();
 int getPreviousLexerPosition();
@@ -29,7 +30,8 @@ std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMin(std::shared
 std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMinMax(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int min, int max);
 std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRepeat(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int count);
 
-std::map<std::string, std::shared_ptr<RegularExpression::BaseLexerTreeNode>> mapTree;
+// macros of the generator whose expression is parsed, set by parseString() for the duration of the parse only
+const MacroLookup* currentMacros = nullptr;
 
 std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>	stackNodes;
 std::vector<std::shared_ptr<RegularExpression::Set>> stackSet;
@@ -295,10 +297,11 @@ int hexaDigit2int(char h)
 
 std::shared_ptr<RegularExpression::BaseLexerTreeNode> findMacro(const std::string &name)
 {
-	auto iter = mapTree.find(name);
-	if (iter != mapTree.end())
+	std::shared_ptr<RegularExpression::BaseLexerTreeNode> tree;
+	if (currentMacros && (*currentMacros)(name, tree))
 	{
-		return iter->second->clone();
+		// a macro with a syntax error has no tree: its error is already reported
+		return tree ? tree->clone() : nullptr;
 	}
 	else
 	{
@@ -412,11 +415,6 @@ void yyerror(const char*s)
 	addParsingErrorMessage(msg);
 }
 
-void addMacroTree(const std::string& name, std::shared_ptr<RegularExpression::BaseLexerTreeNode> tree)
-{
-    mapTree.emplace(name, tree);
-}
-
 void addParsingErrorMessage(const std::string& msg)
 {
 	errorMessages.push_back(msg + postfixMsg);
@@ -433,8 +431,13 @@ const std::vector<std::string>& getParsingErrorMessages()
 typedef struct yy_buffer_state * YY_BUFFER_STATE;
 extern YY_BUFFER_STATE yy_scan_string(const char *);
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> parseString(const char *str, const std::string& postfixMsg_)
+std::shared_ptr<RegularExpression::BaseLexerTreeNode> parseString(const char *str, const std::string& postfixMsg_, const MacroLookup& macros)
 {
+	struct MacrosScope
+	{
+		MacrosScope(const MacroLookup& macros) { currentMacros = &macros; }
+		~MacrosScope() { currentMacros = nullptr; }
+	} macrosScope(macros);
 	postfixMsg = postfixMsg_;
 	errorMessages.clear();
     initLexer();

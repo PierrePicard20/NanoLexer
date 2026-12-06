@@ -29,23 +29,6 @@ std::string getexepath()
 
 namespace
 {
-	std::map<std::string, std::map<std::string, std::shared_ptr<RegularExpression::BaseLexerTreeNode>>> generator2expressions;
-	void addLexerTree(const std::string& generatorName, const std::string& exprName, std::shared_ptr<RegularExpression::BaseLexerTreeNode> tree)
-	{
-		auto iter = generator2expressions.emplace(generatorName, std::map<std::string, std::shared_ptr<RegularExpression::BaseLexerTreeNode>>()).first;
-		iter->second.emplace(exprName, tree);
-	}
-	std::shared_ptr<RegularExpression::BaseLexerTreeNode> getLexerTree(const std::string& generatorName, const std::string& exprName)
-	{
-		auto iter = generator2expressions.find(generatorName);
-		if (iter == generator2expressions.end())
-			return nullptr;
-		auto iterTree = iter->second.find(exprName);
-		if (iterTree == iter->second.end())
-			return nullptr;
-		return iterTree->second;
-	}
-
 	bool checkExpressionAndName(const std::string& name, const std::string& expr, NanoLexer::LexerGenerator& lexgen)
 	{
 		if (expr.empty())
@@ -120,12 +103,21 @@ namespace NanoLexer
 		return this;
 	}
 
-	std::shared_ptr<RegularExpression::BaseLexerTreeNode> parse(const std::string& expr,const std::string& postfixMsg, LexerGenerator& lexerGenerator)
+	std::shared_ptr<RegularExpression::BaseLexerTreeNode> LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg)
 	{
-		auto tree = parseString(expr.c_str(), postfixMsg);
+		// a macro reference resolves to a macro of this generator only
+		MacroLookup macros = [this](const std::string& name, std::shared_ptr<RegularExpression::BaseLexerTreeNode>& tree)
+		{
+			auto macro = getMacro(name);
+			if (!macro)
+				return false;
+			tree = macro->tree;
+			return true;
+		};
+		auto tree = parseString(expr.c_str(), postfixMsg, macros);
 		if (getParsingErrorMessages().size())
 		{
-			lexerGenerator.addErrorMessages(getParsingErrorMessages());
+			addErrorMessages(getParsingErrorMessages());
 		}
 		return tree;
 	}
@@ -138,10 +130,7 @@ namespace NanoLexer
 		lexemeId = 1;
 	}
 
-	LexerGenerator::~LexerGenerator()
-	{
-		generator2expressions.erase(lexerName);
-	}
+	LexerGenerator::~LexerGenerator() = default;
 
 	LexerGenerator::Expression* LexerGenerator::addMacro(const std::string& expr, const std::string& name)
 	{
@@ -151,12 +140,13 @@ namespace NanoLexer
 		auto macro = getMacro(name);
 		if (macro)
 			return nullptr;
-		auto i = macros.emplace(name, Expression(name, expr, *this)).first;
 		std::string postfixMsg = " in macro '";
 		postfixMsg += name;
 		postfixMsg += "'";
-		auto tree = parse(expr, postfixMsg, *this);
-		addMacroTree(name, tree);
+		// parsed before the macro is added, so that a reference to itself is an unknown macro
+		auto tree = parse(expr, postfixMsg);
+		auto i = macros.emplace(name, Expression(name, expr, *this)).first;
+		i->second.tree = tree;
 		return &i->second;
 	}
 
@@ -222,8 +212,7 @@ namespace NanoLexer
 		std::string postfixMsg = " in expression '";
 		postfixMsg += name_;
 		postfixMsg += "'";
-		auto tree = parse(expr, postfixMsg, *this);
-		addLexerTree(lexerName, name_, tree);
+		expreg->tree = parse(expr, postfixMsg);
 		return expreg;
 	}
 
@@ -314,6 +303,11 @@ namespace NanoLexer
 
 	void LexerGenerator::generateLexer()
 	{
+		// the rules have been moved out of the current context, and their trees given end markers, by the first call
+		if (isLexerGenerated)
+			throw NanoLexerException("generateLexer() already called");
+		isLexerGenerated = true;
+
 		// a context declared by newContext() is built even without rules, so that it is reported below;
 		// the main context is added only if it has rules
 		if (std::get<1>(currentContext).size() || std::get<0>(currentContext) != mainContextName)
@@ -380,7 +374,7 @@ namespace NanoLexer
 					auto iter = name2expr.find(expr.first);
 					exprCases << "case Lexeme::" << expr.first << "_: return \"" << normalizeExpression(iter->second) << "\";";
 				}
-				auto tree = getLexerTree(lexerName, expr.first);
+				auto tree = expr.second.tree;
 				auto concatNode = std::dynamic_pointer_cast<RegularExpression::ConcatNode>(tree);
 				if (!concatNode)
 				{

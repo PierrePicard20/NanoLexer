@@ -39,6 +39,7 @@ IF(BISON_FOUND)
               --output=${BisonOutput}
 			  --report=all
               ${CMAKE_SOURCE_DIR}/NanoLexer/NanoLexer.y
+      DEPENDS ${CMAKE_SOURCE_DIR}/NanoLexer/NanoLexer.y
       COMMENT "Generating NanoLexerParser.cpp"
     )
 ENDIF()
@@ -51,6 +52,7 @@ IF(FLEX_FOUND)
       COMMAND ${FLEX_EXECUTABLE}
               -o${FlexOutput}
               ${CMAKE_SOURCE_DIR}/NanoLexer/NanoLexer.l
+      DEPENDS ${CMAKE_SOURCE_DIR}/NanoLexer/NanoLexer.l
       COMMENT "Generating NanoLexerLexer.cpp"
     )
 ENDIF()

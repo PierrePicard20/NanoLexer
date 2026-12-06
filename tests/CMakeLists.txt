@@ -19,6 +19,7 @@ set (SRCS
 	DescriptionReaderTestCase.cpp
 	NanolexTestCase.cpp
 	LexerStateTestCase.cpp
+	GeneratorIsolationTestCase.cpp
 	)
 
 set (HEADERS

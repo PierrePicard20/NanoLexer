@@ -65,12 +65,12 @@ A context opened with `LexerGenerator::newContext(name)` but given no rule is ha
 - `NanoLexerException::getMessages()`: what the tests assert.
 
 **Acceptance criteria:**
-- [ ] `addExpression("a")->setPushContext("C"); newContext("C"); generateLexer();` without `throwEarly` throws a `NanoLexerException` whose messages are exactly `{ "Context 'C' has no rule" }`.
-- [ ] The same case with `throwEarly` throws with that message.
-- [ ] A context with no rule followed by another `newContext()` (for example `C` empty, then `D` with a pop rule, both pushed from the main context) reports exactly `{ "Context 'C' has no rule" }`, with no "no pop rule" message for `C`.
-- [ ] An empty last context that no rule pushes is reported the same way.
-- [ ] The existing `ErrorTest.TestContextWithoutPop` and the test that combines `Unknown context name : 'Missing'` with `Context 'C' has no pop rule (setPopAction())` still pass, unchanged.
-- [ ] New tests in `ErrorMngtTestCase`. The full suite passes in Debug and in Release.
+- [x] `addExpression("a")->setPushContext("C"); newContext("C"); generateLexer();` without `throwEarly` throws a `NanoLexerException` whose messages are exactly `{ "Context 'C' has no rule" }`.
+- [x] The same case with `throwEarly` throws with that message.
+- [x] A context with no rule followed by another `newContext()` (for example `C` empty, then `D` with a pop rule, both pushed from the main context) reports exactly `{ "Context 'C' has no rule" }`, with no "no pop rule" message for `C`.
+- [x] An empty last context that no rule pushes is reported the same way.
+- [x] The existing `ErrorTest.TestContextWithoutPop` and the test that combines `Unknown context name : 'Missing'` with `Context 'C' has no pop rule (setPopAction())` still pass, unchanged.
+- [x] New tests in `ErrorMngtTestCase`. The full suite passes in Debug and in Release.
 
 **Out of scope:**
 - An empty main context (a generator with no rule at all, or with all its rules in other contexts). Its behavior does not change.

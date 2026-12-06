@@ -6,6 +6,11 @@
 #include <map>
 #include <set>
 
+namespace RegularExpression
+{
+	class BaseLexerTreeNode;
+}
+
 namespace NanoLexer
 {
 	// class LexerGenerator allows to define the model of a lexer.
@@ -66,6 +71,7 @@ namespace NanoLexer
 			bool hasMatchCode;	// set by addOnMatchCode(), even with an empty code
 			ActionOnMatch	action;	// default is none
 			std::string		pushedContext;	// valid only when action==ActionOnMatch::push
+			std::shared_ptr<RegularExpression::BaseLexerTreeNode>	tree;	// parsed 'expr', owned by this rule or macro; null after a syntax error
 		};
 
 		LexerGenerator(const std::string& name, bool throwEarly=false);
@@ -100,6 +106,7 @@ namespace NanoLexer
 		void newContext(const std::string& name);
 
 		// Generates the internal data structures of the lexer. Must be called before method generateFiles().
+		// Can be called only once on a generator: a second call throws NanoLexerException.
 		void generateLexer();
 
 		// Generates the source files of the lexer. 
@@ -228,8 +235,13 @@ namespace NanoLexer
 		std::tuple<std::string, std::vector<std::pair<std::string, Expression>>>				currentContext;
 		bool																					isCurrentContextDuplicate = false;	// declared again by newContext(), only with throwEarly == false
 		std::map<std::string, Expression>														macros;
+		bool																					isLexerGenerated = false;	// generateLexer() can be called once
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
+
+		// Parses 'expr', resolving macro references with this generator's macros; syntax errors are added to the
+		// error messages, suffixed with 'postfixMsg'. Returns null after a syntax error.
+		std::shared_ptr<RegularExpression::BaseLexerTreeNode> parse(const std::string& expr, const std::string& postfixMsg);
 
 		void closeContext();
 	};
