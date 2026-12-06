@@ -8,6 +8,8 @@
 
 **Context**: a named set of rules matched together. Contexts are managed as a stack: a rule may push another context or pop the current one. Unlike Lex start conditions, only the main context produces lexemes.
 
+**Rule**: a regular expression of a context, with its lexeme name, its optional action and its optional push or pop of a context. Added with `addExpression()` in the library, or as one line of the rules section of a description file. A macro is not a rule: it belongs to no context and matches nothing by itself.
+
 **Main context**: the context the lexer starts in, at the bottom of the context stack. Only its rules produce lexemes; the text consumed by a pushed context, up to the matching pop, becomes part of the lexeme that pushed it.
 
 **Lexeme**: a unit of text matched by a main-context rule and reported by the lexer.
