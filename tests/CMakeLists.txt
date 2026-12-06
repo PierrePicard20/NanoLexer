@@ -20,6 +20,7 @@ set (SRCS
 	NanolexTestCase.cpp
 	LexerStateTestCase.cpp
 	GeneratorIsolationTestCase.cpp
+	ArenaLeakTestCase.cpp
 	)
 
 set (HEADERS

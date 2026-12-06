@@ -21,38 +21,31 @@
 void initLexer();
 int getPreviousLexerPosition();
 
-int yylex (void);
-void yyerror(const char*s);
+void yyerror(ParseContext& ctx, const char*s);
 
 int hexaDigit2int(char h);
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> findMacro(const std::string &name);
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMin(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int min);
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMinMax(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int min, int max);
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRepeat(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int count);
+RegularExpression::BaseLexerTreeNode* findMacro(ParseContext& ctx);
+RegularExpression::BaseLexerTreeNode* createRangeMin(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int min);
+RegularExpression::BaseLexerTreeNode* createRangeMinMax(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int min, int max);
+RegularExpression::BaseLexerTreeNode* createRepeat(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int count);
 
-// macros of the generator whose expression is parsed, set by parseString() for the duration of the parse only
-const MacroLookup* currentMacros = nullptr;
+void addParsingErrorMessage(ParseContext& ctx, const std::string& msg);
 
-std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>	stackNodes;
-std::vector<std::shared_ptr<RegularExpression::Set>> stackSet;
+// records 'node' as the last node built (see ParseContext::lastNode) and returns it
+RegularExpression::BaseLexerTreeNode* built(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* node);
 
-void addParsingErrorMessage(const std::string& msg);
-std::vector<std::string>		errorMessages;
-std::string						postfixMsg;
-
-// shared globals
-std::string macroName;
-
-template <typename T>
-std::shared_ptr<T> popSet();
-
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> popNode();
+// a mutable copy of a set of a character class, which l_charset extends
+RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpression::Set* set);
 %}
+
+%pure-parser
+%parse-param {ParseContext& ctx}
+%lex-param {ParseContext& ctx}
 
 %token <character> _INT_DIGIT_
 %token <character> _HEXA_LETTER_
 %token <character> _CHAR_
-%token <id> _MACRO_
+%token _MACRO_
 %token _PREFIX_
 
 // character sets
@@ -82,14 +75,27 @@ std::shared_ptr<RegularExpression::BaseLexerTreeNode> popNode();
 %token <character> _FFEED_
 %token <character> _BEEP_
 
+// nodes and sets are allocated in the arena of ctx: the Bison stack holds raw pointers
 %union {
     int character;
 	int 	number;
+	RegularExpression::BaseLexerTreeNode*	node;
+	const RegularExpression::Set*			set;
+	const RegularExpression::Interval*		interval;
+	RegularExpression::MultiInterval*		charset;
 }
+
+%{
+int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
+%}
 
 %type <character> hexa_digit
 %type <character> char_literal
 %type <number> integer
+%type <node> l_reg_exp reg_exp
+%type <interval> single_char
+%type <set> class_char
+%type <charset> l_charset charset
 
 %right '|' '?' '*' '+' '{'
 
@@ -98,20 +104,20 @@ std::shared_ptr<RegularExpression::BaseLexerTreeNode> popNode();
 l_reg_exp :
   l_reg_exp reg_exp
 	{
-		auto node2 = popNode();
-		auto node1 = popNode();
-		auto concat = std::dynamic_pointer_cast<RegularExpression::ConcatNode>(node1);
+		auto node2 = $2;
+		auto node1 = $1;
+		auto concat = dynamic_cast<RegularExpression::ConcatNode*>(node1);
 		if (concat)
 		{
 			concat->addChild(node2);
 		}
 		else
 		{
-			concat = std::make_shared<RegularExpression::ConcatNode>();
+			concat = ctx.arena.make<RegularExpression::ConcatNode>(ctx.arena);
 			concat->addChild(node1);
 			concat->addChild(node2);
 		}
-		stackNodes.push_back(concat);
+		$$ = built(ctx, concat);
 	}
 |           reg_exp
 ;
@@ -119,75 +125,69 @@ l_reg_exp :
 reg_exp :
   single_char
     {
-		auto interval = popSet<RegularExpression::Interval>();
-		auto multiInterval = std::make_shared<RegularExpression::MultiInterval>();
-		multiInterval->addInterval(*interval.get());
-		stackNodes.push_back(std::make_shared<RegularExpression::LeafNode>(multiInterval));
+		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
+		multiInterval->addInterval(*$1);
+		$$ = built(ctx, ctx.arena.make<RegularExpression::LeafNode>(ctx.arena, multiInterval));
 	}
 | class_char
     {
-		auto set = popSet<RegularExpression::Set>();
-		stackNodes.push_back(std::make_shared<RegularExpression::LeafNode>(set));
+		$$ = built(ctx, ctx.arena.make<RegularExpression::LeafNode>(ctx.arena, $1));
 	}
 | '.'
     {
-        auto except = std::make_shared<RegularExpression::ExceptNode>();
+        auto except = ctx.arena.make<RegularExpression::ExceptNode>(ctx.arena);
         except->addException(RegularExpression::Interval('\n', '\n'));
-		stackNodes.push_back(except);
+		$$ = built(ctx, except);
     }
 | '[' l_charset ']'
     {
-		auto set = popSet<RegularExpression::MultiInterval>();
-        auto range = std::make_shared<RegularExpression::RangeNode>();
-        for (const auto& interval : set->getIntervals())
+        auto range = ctx.arena.make<RegularExpression::RangeNode>(ctx.arena);
+        for (const auto& interval : $2->getIntervals())
             range->addInterval(interval);
-		stackNodes.push_back(range);
+		$$ = built(ctx, range);
     }
 | '[' '^' l_charset ']'
     {
-		auto set = popSet<RegularExpression::MultiInterval>();
-        auto range = std::make_shared<RegularExpression::ExceptNode>();
-        for (const auto& interval : set->getIntervals())
+        auto range = ctx.arena.make<RegularExpression::ExceptNode>(ctx.arena);
+        for (const auto& interval : $3->getIntervals())
             range->addException(interval);
-		stackNodes.push_back(range);
+		$$ = built(ctx, range);
     }
 | reg_exp '?'
     {
-		auto node = popNode();
-        auto or_ = std::make_shared<RegularExpression::OrNode>();
+		auto node = $1;
+        auto or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
         if (node)
             or_->addChild(node);
-        or_->addChild(std::make_shared<RegularExpression::EmptyNode>());
-		stackNodes.push_back(or_);
+        or_->addChild(ctx.arena.make<RegularExpression::EmptyNode>(ctx.arena));
+		$$ = built(ctx, or_);
     }
 | reg_exp '*'
 	{
-		auto node = popNode();
-		stackNodes.push_back(std::make_shared<RegularExpression::StarNode>(node));
+		$$ = built(ctx, ctx.arena.make<RegularExpression::StarNode>(ctx.arena, $1));
 	}
 | reg_exp '+'
 	{
-		auto node = popNode();
-		stackNodes.push_back(std::make_unique<RegularExpression::PlusNode>(node));
+		$$ = built(ctx, ctx.arena.make<RegularExpression::PlusNode>(ctx.arena, $1));
 	}
 | reg_exp '|' reg_exp
     {
-		auto node2 = popNode();
-		auto node1 = popNode();
-        auto or_ = std::dynamic_pointer_cast<RegularExpression::OrNode>(node1);
+		auto node2 = $3;
+		auto node1 = $1;
+        auto or_ = dynamic_cast<RegularExpression::OrNode*>(node1);
         if (!or_)
         {
-            or_ = std::make_shared<RegularExpression::OrNode>();
+            or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
             or_->addChild(node1);
         }
         or_->addChild(node2);
-		stackNodes.push_back(or_);
+		$$ = built(ctx, or_);
     }
-| '(' l_reg_exp ')'
-| _MACRO_ 									{ stackNodes.push_back(findMacro(macroName)); }
-| reg_exp '{' integer             '}' 		{ auto node = popNode(); stackNodes.push_back(createRepeat(node, $3)); }
-| reg_exp '{' integer ',' integer '}' 		{ auto node = popNode(); stackNodes.push_back(createRangeMinMax(node, $3, $5)); }
-| reg_exp '{' integer ','		  '}' 		{ auto node = popNode(); stackNodes.push_back(createRangeMin(node, $3)); }
+| '(' l_reg_exp ')'							{ $$ = $2; }
+| _MACRO_ 									{ $$ = built(ctx, findMacro(ctx)); }
+| reg_exp '{' integer             '}' 		{ $$ = built(ctx, createRepeat(ctx, $1, $3)); }
+| reg_exp '{' integer ',' integer '}' 		{ $$ = built(ctx, createRangeMinMax(ctx, $1, $3, $5)); }
+| reg_exp '{' integer ','		  '}' 		{ $$ = built(ctx, createRangeMin(ctx, $1, $3)); }
 ;
 
 hexa_digit:
@@ -208,27 +208,27 @@ char_literal:
 ;
 
 single_char:
-  char_literal						{ stackSet.push_back(std::make_shared<RegularExpression::Interval>($1,$1)); }
-| _PREFIX_ hexa_digit hexa_digit 	{ auto val = hexaDigit2int($2) * 16 + hexaDigit2int($3); stackSet.push_back(std::make_shared<RegularExpression::Interval>(val, val)); }
+  char_literal						{ $$ = ctx.arena.make<RegularExpression::Interval>($1,$1); }
+| _PREFIX_ hexa_digit hexa_digit 	{ auto val = hexaDigit2int($2) * 16 + hexaDigit2int($3); $$ = ctx.arena.make<RegularExpression::Interval>(val, val); }
 ;
 
 class_char:
-  _NOT_SPACE_			{ stackSet.push_back(RegularExpression::Set::getSpaceSet()->reverse()); }
-| _NOT_DIGIT_			{ stackSet.push_back(RegularExpression::Set::getDigitSet()->reverse()); }
-| _WORD_  				{ stackSet.push_back(RegularExpression::Set::getWordSet()); }
-| _NOT_WORD_			{ stackSet.push_back(RegularExpression::Set::getWordSet()->reverse()); }
-| _ALPHA_ 				{ stackSet.push_back(RegularExpression::Set::getAlphabeticSet()); }
-| _ALNUM_ 				{ stackSet.push_back(RegularExpression::Set::getAlphanumericSet()); }
-| _LOWER_ 				{ stackSet.push_back(RegularExpression::Set::getLowerSet()); }
-| _UPPER_ 				{ stackSet.push_back(RegularExpression::Set::getUpperSet()); }
-| _DIGIT_ 				{ stackSet.push_back(RegularExpression::Set::getDigitSet()); }
-| _XDIGIT_ 				{ stackSet.push_back(RegularExpression::Set::getHexaDigitSet()); }
-| _SPACE_ 				{ stackSet.push_back(RegularExpression::Set::getSpaceSet()); }
-| _BLANK_ 				{ stackSet.push_back(RegularExpression::Set::getBlankSet()); }
-| _CNTRL_ 				{ stackSet.push_back(RegularExpression::Set::getControlSet()); }
-| _PRINT_ 				{ stackSet.push_back(RegularExpression::Set::getPrintSet()); }
-| _GRAPH_ 				{ stackSet.push_back(RegularExpression::Set::getGraphSet()); }
-| _PUNCT_ 				{ stackSet.push_back(RegularExpression::Set::getPunctSet()); }
+  _NOT_SPACE_			{ $$ = RegularExpression::Set::getSpaceSet()->reverse(ctx.arena); }
+| _NOT_DIGIT_			{ $$ = RegularExpression::Set::getDigitSet()->reverse(ctx.arena); }
+| _WORD_  				{ $$ = RegularExpression::Set::getWordSet(); }
+| _NOT_WORD_			{ $$ = RegularExpression::Set::getWordSet()->reverse(ctx.arena); }
+| _ALPHA_ 				{ $$ = RegularExpression::Set::getAlphabeticSet(); }
+| _ALNUM_ 				{ $$ = RegularExpression::Set::getAlphanumericSet(); }
+| _LOWER_ 				{ $$ = RegularExpression::Set::getLowerSet(); }
+| _UPPER_ 				{ $$ = RegularExpression::Set::getUpperSet(); }
+| _DIGIT_ 				{ $$ = RegularExpression::Set::getDigitSet(); }
+| _XDIGIT_ 				{ $$ = RegularExpression::Set::getHexaDigitSet(); }
+| _SPACE_ 				{ $$ = RegularExpression::Set::getSpaceSet(); }
+| _BLANK_ 				{ $$ = RegularExpression::Set::getBlankSet(); }
+| _CNTRL_ 				{ $$ = RegularExpression::Set::getControlSet(); }
+| _PRINT_ 				{ $$ = RegularExpression::Set::getPrintSet(); }
+| _GRAPH_ 				{ $$ = RegularExpression::Set::getGraphSet(); }
+| _PUNCT_ 				{ $$ = RegularExpression::Set::getPunctSet(); }
 ;
 
 integer:
@@ -239,9 +239,8 @@ integer:
 l_charset :
   l_charset charset
 	{
-		auto set2 = popSet<RegularExpression::MultiInterval>();
-		auto set1 = std::dynamic_pointer_cast<RegularExpression::MultiInterval>(stackSet.back());
-		set1->addInterval(set2->getIntervals());
+		$1->addInterval($2->getIntervals());
+		$$ = $1;
 	}
 |           charset
 ;
@@ -249,39 +248,33 @@ l_charset :
 charset :
   single_char
     {
-		auto interval = popSet<RegularExpression::Interval>();
-		auto multiInterval = std::make_shared<RegularExpression::MultiInterval>();
-		multiInterval->addInterval(*interval.get());
-		stackSet.push_back(multiInterval);
+		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
+		multiInterval->addInterval(*$1);
+		$$ = multiInterval;
 	}
-| class_char
+| class_char							{ $$ = charsetOf(ctx, $1); }
 | single_char '-' single_char
 	{
-		auto set2 = popSet<RegularExpression::Interval>();
-		auto set1 = popSet<RegularExpression::Interval>();
-		auto multiInterval = std::make_shared<RegularExpression::MultiInterval>();
-		multiInterval->addInterval(RegularExpression::Interval(set1->getMin(), set2->getMin()));
-		stackSet.push_back(multiInterval);
+		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
+		multiInterval->addInterval(RegularExpression::Interval($1->getMin(), $3->getMin()));
+		$$ = multiInterval;
 	}
 ;
 
 %%
 
-template <typename T>
-std::shared_ptr<T> popSet()
+RegularExpression::BaseLexerTreeNode* built(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* node)
 {
-	auto elem = std::dynamic_pointer_cast<T>(stackSet.back());
-	stackSet.pop_back();
-	assert(elem);
-	return elem;
+	ctx.lastNode = node;
+	return node;
 }
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> popNode()
+RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpression::Set* set)
 {
-	auto elem = stackNodes.back();
-	stackNodes.pop_back();
-	//assert(elem);
-	return elem;
+	// the predefined classes are shared constants: l_charset extends a copy
+	auto multiInterval = dynamic_cast<const RegularExpression::MultiInterval*>(set);
+	assert(multiInterval);	// a negated class (\S, \D, \W) is not supported in a character set
+	return ctx.arena.make<RegularExpression::MultiInterval>(*multiInterval, ctx.arena);
 }
 
 int hexaDigit2int(char h)
@@ -295,98 +288,103 @@ int hexaDigit2int(char h)
     return -1;
 }
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> findMacro(const std::string &name)
+RegularExpression::BaseLexerTreeNode* findMacro(ParseContext& ctx)
 {
-	std::shared_ptr<RegularExpression::BaseLexerTreeNode> tree;
-	if (currentMacros && (*currentMacros)(name, tree))
+	RegularExpression::BaseLexerTreeNode* tree = nullptr;
+	if (ctx.macros(ctx.macroName, tree))
 	{
 		// a macro with a syntax error has no tree: its error is already reported
-		return tree ? tree->clone() : nullptr;
+		return tree ? tree->clone(ctx.arena) : nullptr;
 	}
 	else
 	{
 		std::string msg = "Unknown macro identifier '";
-		msg += name;
+		msg += ctx.macroName;
 		msg += "'";
-		addParsingErrorMessage(msg);
+		addParsingErrorMessage(ctx, msg);
 		return nullptr;
 	}
 }
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMin(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int min)
+RegularExpression::BaseLexerTreeNode* createRangeMin(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int min)
 {
+	auto& arena = ctx.arena;
 	if (expReg)
 	{
 		if (min == 0)
 		{
-			return std::make_unique<RegularExpression::StarNode>(expReg);
+			return arena.make<RegularExpression::StarNode>(arena, expReg);
 		}
 		else if (min == 1)
 		{
-			return std::make_unique<RegularExpression::PlusNode>(expReg);
+			return arena.make<RegularExpression::PlusNode>(arena, expReg);
 		}
-		std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>  concatVector;
+		std::vector<RegularExpression::BaseLexerTreeNode*>  concatVector;
 		for (auto i = 0; i < min-1; i++)
 		{
-			concatVector.push_back(expReg->clone());
+			concatVector.push_back(expReg->clone(arena));
 		}
-		auto result = std::make_shared<RegularExpression::ConcatNode>();
-		result->addChild(std::make_shared<RegularExpression::ConcatNode>(std::move(concatVector)));
-		result->addChild(std::make_shared<RegularExpression::PlusNode>(expReg));
+		auto result = arena.make<RegularExpression::ConcatNode>(arena);
+		result->addChild(arena.make<RegularExpression::ConcatNode>(arena, concatVector));
+		result->addChild(arena.make<RegularExpression::PlusNode>(arena, expReg));
 		return result;
 	}
 	return nullptr;
 }
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRangeMinMax(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int min, int max)
+RegularExpression::BaseLexerTreeNode* createRangeMinMax(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int min, int max)
 {
+	auto& arena = ctx.arena;
 	assert(expReg);
 	if (expReg)
 	{
 		if (min > max)
 		{
-			addParsingErrorMessage("Maximum occurence count must be greater than the minimum count");
+			addParsingErrorMessage(ctx, "Maximum occurence count must be greater than the minimum count");
 		}
 		else if (max < 1)
 		{
-			addParsingErrorMessage("Maximum occurence count must be greater than 0");
+			addParsingErrorMessage(ctx, "Maximum occurence count must be greater than 0");
 		}
 		else
 		{
-			std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>  concatVector;
+			std::vector<RegularExpression::BaseLexerTreeNode*>  concatVector;
 			for (auto i = 0; i < min; i++)
 			{
-				concatVector.push_back(expReg->clone());
+				concatVector.push_back(expReg->clone(arena));
 			}
 
-			auto baseConcat = std::make_shared<RegularExpression::ConcatNode>(std::move(concatVector));
-			std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>  orVector;
+			auto baseConcat = arena.make<RegularExpression::ConcatNode>(arena, concatVector);
+			concatVector.clear();
+			std::vector<RegularExpression::BaseLexerTreeNode*>  orVector;
 
-			orVector.push_back(std::make_shared<RegularExpression::EmptyNode>());
+			orVector.push_back(arena.make<RegularExpression::EmptyNode>(arena));
 			while (min != max)
 			{
 				for (auto i = 0; i < max - min; i++)
 				{
-					concatVector.push_back(expReg->clone());
+					concatVector.push_back(expReg->clone(arena));
 				}
-				orVector.push_back(std::make_shared<RegularExpression::ConcatNode>(std::move(concatVector)));
+				orVector.push_back(arena.make<RegularExpression::ConcatNode>(arena, concatVector));
+				concatVector.clear();
 				min++;
 			}
-			concatVector.push_back(std::move(baseConcat));
-			concatVector.push_back(std::make_unique<RegularExpression::OrNode>(std::move(orVector)));
-			return std::make_shared<RegularExpression::ConcatNode>(std::move(concatVector));
+			concatVector.push_back(baseConcat);
+			concatVector.push_back(arena.make<RegularExpression::OrNode>(arena, orVector));
+			return arena.make<RegularExpression::ConcatNode>(arena, concatVector);
 		}
 	}
 	return nullptr;
 }
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRepeat(std::shared_ptr<RegularExpression::BaseLexerTreeNode> expReg, int count)
+RegularExpression::BaseLexerTreeNode* createRepeat(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int count)
 {
+	auto& arena = ctx.arena;
 	if (expReg)
 	{
 		if (count < 1)
 		{
-			addParsingErrorMessage("Invalid occurence count");
+			addParsingErrorMessage(ctx, "Invalid occurence count");
 		}
 		else if (count == 1)
 		{
@@ -395,34 +393,29 @@ std::shared_ptr<RegularExpression::BaseLexerTreeNode> createRepeat(std::shared_p
 		else
 		{
 			count--;
-			std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>  result;
+			std::vector<RegularExpression::BaseLexerTreeNode*>  result;
 			while (count)
 			{
-				result.push_back(expReg->clone());
+				result.push_back(expReg->clone(arena));
 				count--;
 			}
-			result.push_back(std::move(expReg));
-			return std::make_unique<RegularExpression::ConcatNode>(std::move(result));
+			result.push_back(expReg);
+			return arena.make<RegularExpression::ConcatNode>(arena, result);
 		}
 	}
 	return nullptr;
 }
 
-void yyerror(const char*s)
+void yyerror(ParseContext& ctx, const char*s)
 {
 	std::string msg = "syntax error at row ";
 	msg += std::to_string(getPreviousLexerPosition());
-	addParsingErrorMessage(msg);
+	addParsingErrorMessage(ctx, msg);
 }
 
-void addParsingErrorMessage(const std::string& msg)
+void addParsingErrorMessage(ParseContext& ctx, const std::string& msg)
 {
-	errorMessages.push_back(msg + postfixMsg);
-}
-
-const std::vector<std::string>& getParsingErrorMessages()
-{
-	return errorMessages;
+	ctx.errorMessages.push_back(msg + ctx.postfixMsg);
 }
 
 //////////////////////////////////////////////////
@@ -430,35 +423,25 @@ const std::vector<std::string>& getParsingErrorMessages()
 
 typedef struct yy_buffer_state * YY_BUFFER_STATE;
 extern YY_BUFFER_STATE yy_scan_string(const char *);
+extern void yy_delete_buffer(YY_BUFFER_STATE);
 
-std::shared_ptr<RegularExpression::BaseLexerTreeNode> parseString(const char *str, const std::string& postfixMsg_, const MacroLookup& macros)
+RegularExpression::BaseLexerTreeNode* parseString(const char *str, ParseContext& ctx)
 {
-	struct MacrosScope
-	{
-		MacrosScope(const MacroLookup& macros) { currentMacros = &macros; }
-		~MacrosScope() { currentMacros = nullptr; }
-	} macrosScope(macros);
-	postfixMsg = postfixMsg_;
-	errorMessages.clear();
+	ctx.errorMessages.clear();
+	ctx.lastNode = nullptr;
     initLexer();
-	stackNodes.clear();
-	stackSet.clear();
-    yy_scan_string(str);
+    auto buffer = yy_scan_string(str);
 #if YYDEBUG
 	yydebug=1;
 	traceFile = fopen( TRACE_FILE_DEBUG, "a" );
 	fprintf(traceFile, "=+=+=+=+=+=+=+=+=+=+=+=+= START '%s' =+=+=+=+=+=+=+=+=+=+=+=+=" NEW_LINE, str);
 #endif
-    yyparse();
+    yyparse(ctx);
 #if YYDEBUG
 	yydebug=0;
 	fprintf(traceFile, "=+=+=+=+=+=+=+=+=+=+=+=+= END =+=+=+=+=+=+=+=+=+=+=+=+=" NEW_LINE);
 	fclose( traceFile );
 #endif
-	if (stackNodes.size()==0)
-		return nullptr;
-	auto node = popNode();
-	//assert(stackNodes.empty());
-	//assert(stackSet.empty());
-    return node;
+	yy_delete_buffer(buffer);
+    return ctx.lastNode;
 }

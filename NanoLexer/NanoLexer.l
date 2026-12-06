@@ -1,6 +1,10 @@
 %{
-#include "tokens.h"
 #include "shared.h"
+#include "tokens.h"
+
+// the parser is pure: the scanner, which keeps its own global state, hands the token values to it
+#define YY_DECL int yylex(YYSTYPE* yylval_param, ParseContext& ctx)
+#define yylval (*yylval_param)
 
 /* Work around an incompatibility in flex (at least versions
 2.5.31 through 2.5.33): it generates code that does
@@ -51,7 +55,7 @@ SpecialCharacter    \.|\(|\)|\[|\]|\-|\+|\*|\{|\}|\\|\?|\^|\||,
 {SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return verbatim?_CHAR_:yytext[0];}
 \"								{rowPosition++; verbatim = !verbatim;}
 [^\\]|(\\.)						{prevRowPosition = rowPosition;rowPosition++; yylval.character = (yytext[0]=='\\')?yytext[1]:yytext[0]; return _CHAR_;}
-\{[a-zA-Z][a-zA-Z_\-]*\}		{prevRowPosition = rowPosition;rowPosition+=yyleng; macroName = yytext+1; macroName.pop_back(); return _MACRO_;}
+\{[a-zA-Z][a-zA-Z_\-]*\}		{prevRowPosition = rowPosition;rowPosition+=yyleng; ctx.macroName = yytext+1; ctx.macroName.pop_back(); return _MACRO_;}
 
 %%
 

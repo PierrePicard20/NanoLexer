@@ -27,8 +27,8 @@ namespace RegularExpression
     //////////////////////////////////////////////////////////////////////////
     //  State
 
-    State::State(const PositionSet &a, short id, short acceptLex)
-        :m_positions(a)
+    State::State(const PositionSet &a, short id, short acceptLex, Arena& arena)
+        :m_positions(a), m_arena(&arena)
     {
         m_ident = id;
         m_idLexAccepted = acceptLex;
@@ -38,6 +38,7 @@ namespace RegularExpression
     State::State(State&& s) noexcept
         :m_positions(std::move(s.m_positions))
         ,m_transitions(std::move(s.m_transitions))
+        ,m_arena(s.m_arena)
     {
         m_ident = s.m_ident;
         m_idLexAccepted = s.m_idLexAccepted;
@@ -54,7 +55,7 @@ namespace RegularExpression
         auto iter2 = s.m_transitions.begin();
         for (;iter1 != m_transitions.end();iter1++,iter2++)
         {
-            if (iter1->first.intersectAll() != iter2->first.intersectAll())
+            if (iter1->first.intersectAll(*m_arena) != iter2->first.intersectAll(*m_arena))
                 return false;
             if (iter1->second != iter2->second)
                 return false;
@@ -64,7 +65,7 @@ namespace RegularExpression
 
     void    State::ComputeNextStates(std::map<PositionSet, State>&   mapState, std::vector<State*>&   listState)
     {
-        auto expressions = m_positions.BreakByPositionSet();
+        auto expressions = m_positions.BreakByPositionSet(*m_arena);
         for (const auto& pair : expressions)
         {
             auto& positionSet = pair.first;
@@ -83,7 +84,7 @@ namespace RegularExpression
             if (iter == mapState.end())
             {
                 int nextId = (int)mapState.size();
-                auto iter = mapState.emplace(next, State(next,nextId,next.getAcceptLexId()));
+                auto iter = mapState.emplace(next, State(next,nextId,next.getAcceptLexId(),*m_arena));
                 assert(iter.second);
                 newState = &iter.first->second;
                 listState.push_back(newState);
@@ -125,7 +126,7 @@ namespace RegularExpression
                 const State* state2 = next->second;
                 if (state1 == state2)
                 {
-                    if (expr1.intersectAll()->substract(expr2.intersectAll()) == EmptySet::get())
+                    if (expr1.intersectAll(*m_arena)->substract(expr2.intersectAll(*m_arena), *m_arena) == EmptySet::get())
                     {
                         toRemove = true;
                         changed = true;
@@ -338,26 +339,26 @@ namespace RegularExpression
         {
             const auto& expr = transition.first;
             const auto* nextState = transition.second;
-            if (expr.hasOnlySingleChar())
+            if (expr.hasOnlySingleChar(*m_arena))
             {
                 if (singleCharCount == 0)
                 {
                     INDENT;
                     scode << "switch (c){" << std::endl;
                 }
-                auto set = expr.intersectAll();
-                auto inter = std::dynamic_pointer_cast<Interval>(set);
+                auto set = expr.intersectAll(*m_arena);
+                auto inter = dynamic_cast<const Interval*>(set);
                 const Interval *interval = nullptr;
                 if (!inter)
                 {
-                    auto multiInterval = std::dynamic_pointer_cast<MultiInterval>(set);
+                    auto multiInterval = dynamic_cast<const MultiInterval*>(set);
                     interval = &*multiInterval->getIntervals().begin();
                     if (!interval)
                         assert(false);
                 }
                 else
                 {
-                    interval = inter.get();
+                    interval = inter;
                 }
                 INDENT;
                 scode << "case " << char2stringExpr(interval->getMin()) << ": ";
@@ -476,8 +477,8 @@ namespace RegularExpression
 
     //////////////////////////////////////////////////////////////////////////
 
-    LexerContext::LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops)
-        :m_isMain(isMain), m_pops(pops)
+    LexerContext::LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, Arena& arena)
+        :m_arena(arena), m_isMain(isMain), m_pops(pops)
     {
         m_phead = nullptr;
         m_name = name;
@@ -485,8 +486,9 @@ namespace RegularExpression
     }
 
     LexerContext::LexerContext(LexerContext&& ctx) noexcept
+        :m_arena(ctx.m_arena)
     {
-        m_phead = std::move(ctx.m_phead);
+        m_phead = ctx.m_phead; ctx.m_phead = nullptr;
         m_mapState = std::move(ctx.m_mapState);
         m_states = std::move(ctx.m_states);
         m_AcceptState = std::move(ctx.m_AcceptState);
@@ -497,9 +499,9 @@ namespace RegularExpression
         m_mapPush = std::move(ctx.m_mapPush);
     }
 
-    void LexerContext::setExpRegList(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& list)
+    void LexerContext::setExpRegList(const std::vector<BaseLexerTreeNode*>& list)
     {
-        m_phead = std::make_unique<OrNode>(std::move(list));
+        m_phead = m_arena.make<OrNode>(m_arena, list);
     }
 
     void LexerContext::ComputeLexer()
@@ -523,7 +525,7 @@ namespace RegularExpression
         const auto &LastPos = m_phead->getLastPos();
         m_phead->computeNextPos();
 
-        auto iterState = m_mapState.emplace(FirstPos, State(FirstPos,0,-1));
+        auto iterState = m_mapState.emplace(FirstPos, State(FirstPos,0,-1,m_arena));
         assert(iterState.second);   // check that starting state was added
         auto &initialState = iterState.first->second;
         listState.push_back(&initialState);
@@ -600,7 +602,7 @@ namespace RegularExpression
 
     BaseLexerTreeNode *LexerContext::GetExprTree()
     {
-        return m_phead.get();
+        return m_phead;
     }
 
     const std::map<PositionSet, State>& LexerContext::getMapState() const

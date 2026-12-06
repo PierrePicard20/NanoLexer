@@ -1,10 +1,13 @@
 #pragma once
 
 #include <set>
-#include <memory>
 #include <vector>
 #include <map>
 #include <string>
+#include <memory_resource>
+#include <initializer_list>
+#include <new>
+#include <utility>
 
 namespace RegularExpression
 {
@@ -46,25 +49,51 @@ namespace RegularExpression
 
     std::string char2stringExpr(unsigned char v);
 
+    // Memory of the syntax tree nodes and character sets of one LexerGenerator (docs/adr/0001-syntax-tree-in-monotonic-arena.md).
+    // They are referenced by raw pointers and never destroyed one by one: releasing the arena's buffer is the whole
+    // cleanup. So every member of a node or a set that allocates must allocate from resource().
+    class Arena
+    {
+        std::pmr::monotonic_buffer_resource m_resource;
+
+    public:
+        Arena() = default;
+        Arena(const Arena&) = delete;
+        Arena& operator=(const Arena&) = delete;
+
+        template <typename T, typename... Args>
+        T* make(Args&&... args)
+        {
+            return ::new (m_resource.allocate(sizeof(T), alignof(T))) T(std::forward<Args>(args)...);
+        }
+
+        inline std::pmr::memory_resource* resource() { return &m_resource; }
+    };
+
     class CharValueNode;
     class ExpressionNode;
     class Set;
-    class PositionSet : public std::set<CharValueNode*>
+
+    // A set of positions, ordered by node id. In a node, it allocates from the node's arena; a copy allocates from the
+    // default resource (the copy constructor of a std::pmr container does not propagate its memory resource), which is
+    // what the DFA states built from these sets use.
+    class PositionSet : public std::pmr::set<CharValueNode*>
     {
     public:
         PositionSet() {}
-        PositionSet(const PositionSet &s);
-        PositionSet(PositionSet &&s) noexcept :std::set<CharValueNode*>(std::move(s)) {}
+        explicit PositionSet(std::pmr::memory_resource* resource) :std::pmr::set<CharValueNode*>(resource) {}
+        PositionSet(const PositionSet &s) :std::pmr::set<CharValueNode*>(s) {}
+        PositionSet(PositionSet &&s) noexcept :std::pmr::set<CharValueNode*>(std::move(s)) {}
         PositionSet(CharValueNode *v) { insert(v); }
 
-        std::vector<std::pair<PositionSet, PositionSet>> BreakByPositionSet();
+        std::vector<std::pair<PositionSet, PositionSet>> BreakByPositionSet(Arena& arena);
         int getAcceptLexId() const;
         std::string toDebugString() const;
-        std::shared_ptr<Set> intersectAll() const;
-        PositionSet removeEachIn(std::shared_ptr<Set> set) const;
+        const Set* intersectAll(Arena& arena) const;
+        PositionSet removeEachIn(const Set* set, Arena& arena) const;
         bool operator ==(const PositionSet& s) const;
         PositionSet& operator=(PositionSet&& set);
-        bool hasOnlySingleChar() const;
+        bool hasOnlySingleChar(Arena& arena) const;
         PositionSet with(CharValueNode *v) const { PositionSet s = *this; s.insert(v); return s; }
 
         std::string toDebugIdList() const;
@@ -73,78 +102,66 @@ namespace RegularExpression
 
     class Interval;
 	class MultiInterval;
+
+    // A character set. The operations create their result in 'arena', or return one of their operands or one of the
+    // static sets (EmptySet, WholeSet): a result is never modified.
     class Set
     {
-		static std::shared_ptr<MultiInterval> wordSet;
-		static std::shared_ptr<MultiInterval> aphabeticSet;
-		static std::shared_ptr<MultiInterval> alphanumericSet;
-		static std::shared_ptr<MultiInterval> lowerSet;
-		static std::shared_ptr<MultiInterval> upperSet;
-		static std::shared_ptr<MultiInterval> digitSet;
-		static std::shared_ptr<MultiInterval> hexaDigitSet;
-		static std::shared_ptr<MultiInterval> spaceSet;
-		static std::shared_ptr<MultiInterval> blankSet;
-		static std::shared_ptr<MultiInterval> controlSet;
-		static std::shared_ptr<MultiInterval> printSet;
-		static std::shared_ptr<MultiInterval> graphSet;
-		static std::shared_ptr<MultiInterval> punctSet;
-
     public:
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const = 0;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const = 0;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const = 0;
-        virtual std::shared_ptr<Set> reverse() const = 0;
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const = 0;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const = 0;
+        virtual const Set* substract(const Set* i, Arena& arena) const = 0;
+        virtual const Set* reverse(Arena& arena) const = 0;
         virtual bool operator ==(const Set& s) const = 0;
-        virtual std::shared_ptr<Set> clone() const = 0;
+        virtual const Set* clone(Arena& arena) const = 0;
         virtual std::string toCpp(const std::string& varName, bool inverse) const = 0;
         virtual std::string toDebugString() const = 0;
-        
-        static std::shared_ptr<Interval> convertToInterval(std::shared_ptr<Set> s);
 
-		static std::shared_ptr<MultiInterval> getWordSet();			//				\w: word; \W: all but a word
-		static std::shared_ptr<MultiInterval> getAlphabeticSet();	// [:alpha:]
-		static std::shared_ptr<MultiInterval> getAlphanumericSet();	// [:alnum:]
-		static std::shared_ptr<MultiInterval> getLowerSet();		// [:lower:]
-		static std::shared_ptr<MultiInterval> getUpperSet();		// [:upper:]
-		static std::shared_ptr<MultiInterval> getDigitSet();		// [:digit:] or \d: a digit;\D: non-digit
-		static std::shared_ptr<MultiInterval> getHexaDigitSet();	// [:xdigit:]
-		static std::shared_ptr<MultiInterval> getSpaceSet();		// [:space:] or \s: spaces; \S: all but spaces
-		static std::shared_ptr<MultiInterval> getBlankSet();		// [:blank:]
-		static std::shared_ptr<MultiInterval> getControlSet();		// [:cntrl:]
-		static std::shared_ptr<MultiInterval> getPrintSet();		// [:print:]
-		static std::shared_ptr<MultiInterval> getGraphSet();		// [:graph:]
-		static std::shared_ptr<MultiInterval> getPunctSet();		// [:punct:]
+        static const Interval* convertToInterval(const Set* s, Arena& arena);
+
+        // the predefined classes: immutable, outside any arena, shared by all generators
+		static const MultiInterval* getWordSet();			//				\w: word; \W: all but a word
+		static const MultiInterval* getAlphabeticSet();	// [:alpha:]
+		static const MultiInterval* getAlphanumericSet();	// [:alnum:]
+		static const MultiInterval* getLowerSet();		// [:lower:]
+		static const MultiInterval* getUpperSet();		// [:upper:]
+		static const MultiInterval* getDigitSet();		// [:digit:] or \d: a digit;\D: non-digit
+		static const MultiInterval* getHexaDigitSet();	// [:xdigit:]
+		static const MultiInterval* getSpaceSet();		// [:space:] or \s: spaces; \S: all but spaces
+		static const MultiInterval* getBlankSet();		// [:blank:]
+		static const MultiInterval* getControlSet();		// [:cntrl:]
+		static const MultiInterval* getPrintSet();		// [:print:]
+		static const MultiInterval* getGraphSet();		// [:graph:]
+		static const MultiInterval* getPunctSet();		// [:punct:]
 	};
 
 
     class EmptySet : public Set
     {
-        static std::shared_ptr<EmptySet> emptySet;
         EmptySet();
     public:
-        static std::shared_ptr<EmptySet> get();
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> reverse() const override;
+        static const EmptySet* get();
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const override;
+        virtual const Set* substract(const Set* i, Arena& arena) const override;
+        virtual const Set* reverse(Arena& arena) const override;
         virtual bool operator ==(const Set& s) const override;
-        virtual std::shared_ptr<Set> clone() const override;
+        virtual const Set* clone(Arena& arena) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
     };
 
     class WholeSet : public Set
     {
-        static std::shared_ptr<WholeSet> wholeSet;
         WholeSet();
     public:
-        static std::shared_ptr<WholeSet> get();
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> reverse() const override;
+        static const WholeSet* get();
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const override;
+        virtual const Set* substract(const Set* i, Arena& arena) const override;
+        virtual const Set* reverse(Arena& arena) const override;
         virtual bool operator ==(const Set& s) const override;
-        virtual std::shared_ptr<Set> clone() const override;
+        virtual const Set* clone(Arena& arena) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
     };
@@ -158,70 +175,77 @@ namespace RegularExpression
 
         inline CHARSET_TYPE getMin() const { return m_min; }
         inline CHARSET_TYPE getMax() const { return m_max; }
-        std::shared_ptr<Interval> intersectWith(const Interval &i) const;
-        std::shared_ptr<Set> unionWith(const Interval &i) const;
-        std::shared_ptr<Set> substract(const Interval &i) const;
+        bool intersects(const Interval &i) const;
+        // sets 'merged' and returns true if the union of the two intervals is a single interval
+        bool mergeWith(const Interval &i, Interval& merged) const;
+        const Interval* intersectWith(const Interval &i, Arena& arena) const;    // null if disjoint
+        const Set* unionWith(const Interval &i, Arena& arena) const;
+        const Set* substract(const Interval &i, Arena& arena) const;
 
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> reverse() const override;
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const override;
+        virtual const Set* substract(const Set* i, Arena& arena) const override;
+        virtual const Set* reverse(Arena& arena) const override;
         virtual bool operator ==(const Set& s) const override;
         // exact match for two intervals: without it, C++20 finds 'a == b' and its reversed form 'b == a' equally good
         inline bool operator ==(const Interval& i) const { return operator==(static_cast<const Set&>(i)); }
-        virtual std::shared_ptr<Set> clone() const override;
+        virtual const Set* clone(Arena& arena) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
     };
 
     class MultiInterval : public Set
     {
-        std::set<Interval>   m_intervals;
+        std::pmr::set<Interval>   m_intervals;
 
     public:
-        MultiInterval();
-        MultiInterval(const MultiInterval &m);
-        MultiInterval(std::set<Interval>&& s);
-        inline const std::set<Interval>& getIntervals() const { return m_intervals; }
+        explicit MultiInterval(Arena& arena);
+        MultiInterval(const MultiInterval &m, Arena& arena);
+        // allocates from the default resource: for the predefined sets only
+        MultiInterval(std::initializer_list<Interval> intervals);
+        MultiInterval(const MultiInterval &m) = delete;
+        inline const std::pmr::set<Interval>& getIntervals() const { return m_intervals; }
         void addInterval(const Interval &i);
-		void addInterval(const std::set<Interval>& i);
-        std::shared_ptr<Set> intersectWith(const Interval &i) const;
-        std::shared_ptr<Set> unionWith(const Interval &i) const;
+		void addInterval(const std::pmr::set<Interval>& i);
+        const Set* intersectWith(const Interval &i, Arena& arena) const;    // null if empty
+        const Set* unionWith(const Interval &i, Arena& arena) const;
 
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> reverse() const override;
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const override;
+        virtual const Set* substract(const Set* i, Arena& arena) const override;
+        virtual const Set* reverse(Arena& arena) const override;
         virtual bool operator ==(const Set& s) const override;
-        virtual std::shared_ptr<Set> clone() const override;
+        virtual const Set* clone(Arena& arena) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
     };
 
     class MultiAntiInterval : public Set
     {
-        std::set<Interval>   m_intervals;
+        std::pmr::set<Interval>   m_intervals;
 
     public:
-        MultiAntiInterval();
-        MultiAntiInterval(const MultiAntiInterval &m);
-        MultiAntiInterval(MultiAntiInterval &&m);
-        inline const std::set<Interval>& getIntervals() const { return m_intervals; }
+        explicit MultiAntiInterval(Arena& arena);
+        MultiAntiInterval(const MultiAntiInterval &m, Arena& arena);
+        MultiAntiInterval(const MultiAntiInterval &m) = delete;
+        inline const std::pmr::set<Interval>& getIntervals() const { return m_intervals; }
         void addInterval(const Interval &i);
-        std::shared_ptr<Set> intersectWith(const Interval &i) const;
-        std::shared_ptr<Set> unionWith(const Interval &i) const;
+        const Set* intersectWith(const Interval &i, Arena& arena) const;
+        const Set* unionWith(const Interval &i, Arena& arena) const;
 
-        virtual std::shared_ptr<Set> intersectWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> unionWith(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> substract(std::shared_ptr<Set> i) const override;
-        virtual std::shared_ptr<Set> reverse() const override;
+        virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
+        virtual const Set* unionWith(const Set* i, Arena& arena) const override;
+        virtual const Set* substract(const Set* i, Arena& arena) const override;
+        virtual const Set* reverse(Arena& arena) const override;
         virtual bool operator ==(const Set& s) const override;
-        virtual std::shared_ptr<Set> clone() const override;
+        virtual const Set* clone(Arena& arena) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
     };
 
     ///////////////////////////////////////////////////////////////////////////////////////////////////
+    // Syntax tree nodes. Each one is created in an Arena, with its members, and references other nodes and sets of the
+    // same arena (or the static sets) by raw pointers.
 
     class BaseLexerTreeNode
     {
@@ -230,7 +254,12 @@ namespace RegularExpression
         PositionSet	    m_LastPos;
         PositionSet	    m_NextPos;
 
+        explicit BaseLexerTreeNode(Arena& arena);
+
     public:
+        BaseLexerTreeNode(const BaseLexerTreeNode&) = delete;
+        BaseLexerTreeNode& operator=(const BaseLexerTreeNode&) = delete;
+
         inline const PositionSet& getFirstPos() const { return m_FirstPos; }
         inline const PositionSet& getLastPos() const { return m_LastPos; }
         inline const PositionSet& getNextPos() const { return m_NextPos; }
@@ -246,7 +275,7 @@ namespace RegularExpression
         virtual void computeLastPos() = 0;
 
         virtual bool nullable() = 0;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const = 0;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const = 0;
         virtual std::string toDebugString() const = 0;
         virtual int getAcceptLexId() const = 0;
 
@@ -257,20 +286,20 @@ namespace RegularExpression
 
     class ConcatNode : public BaseLexerTreeNode
     {
-        std::vector<std::shared_ptr<BaseLexerTreeNode>>	m_Children;
+        std::pmr::vector<BaseLexerTreeNode*>	m_Children;
 
     public:
-        ConcatNode();
-        ConcatNode(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& children);
+        explicit ConcatNode(Arena& arena);
+        ConcatNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children);
 
-        void addChild(std::shared_ptr<BaseLexerTreeNode>	child);
+        void addChild(BaseLexerTreeNode*	child);
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
 
@@ -281,20 +310,20 @@ namespace RegularExpression
 
     class OrNode : public BaseLexerTreeNode
     {
-        std::vector<std::shared_ptr<BaseLexerTreeNode>>	m_Children;
+        std::pmr::vector<BaseLexerTreeNode*>	m_Children;
 
     public:
-        OrNode();
-        OrNode(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& children);
+        explicit OrNode(Arena& arena);
+        OrNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children);
 
-        void addChild(std::shared_ptr<BaseLexerTreeNode>	child);
+        void addChild(BaseLexerTreeNode*	child);
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
 
@@ -305,17 +334,17 @@ namespace RegularExpression
 
     class OptionNode : public BaseLexerTreeNode
     {
-        std::shared_ptr<BaseLexerTreeNode>	m_pChild;
+        BaseLexerTreeNode*	m_pChild;
 
     public:
-        OptionNode(std::shared_ptr<BaseLexerTreeNode>	child);
+        OptionNode(Arena& arena, BaseLexerTreeNode*	child);
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
 
@@ -326,17 +355,17 @@ namespace RegularExpression
 
     class PlusNode : public BaseLexerTreeNode
     {
-        std::shared_ptr<BaseLexerTreeNode>	m_pChild;
+        BaseLexerTreeNode*	m_pChild;
 
     public:
-        PlusNode(std::shared_ptr<BaseLexerTreeNode>	child);
+        PlusNode(Arena& arena, BaseLexerTreeNode*	child);
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
 
@@ -347,17 +376,17 @@ namespace RegularExpression
 
     class StarNode : public BaseLexerTreeNode
     {
-        std::shared_ptr<BaseLexerTreeNode>	m_pChild;
+        BaseLexerTreeNode*	m_pChild;
 
     public:
-        StarNode(std::shared_ptr<BaseLexerTreeNode>	child);
+        StarNode(Arena& arena, BaseLexerTreeNode*	child);
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
 
@@ -371,8 +400,8 @@ namespace RegularExpression
         int id;
         static int nextId;
     public:
-        CharValueNode();
-        virtual std::shared_ptr<Set> getValuesSet() = 0;
+        explicit CharValueNode(Arena& arena);
+        virtual const Set* getValuesSet() = 0;
         virtual bool operator==(const CharValueNode& node) const = 0;
         virtual std::string toCpp(const std::string& varName, bool inverse) const = 0;
         virtual int getAcceptLexId() const override;
@@ -381,21 +410,20 @@ namespace RegularExpression
 
     class LeafNode : public CharValueNode
     {
-        std::shared_ptr<Set>		m_Val;
+        const Set*		m_Val;
     public:
-        LeafNode(CHARSET_TYPE val);
-		LeafNode(std::shared_ptr<Set> i);
+		LeafNode(Arena& arena, const Set* i);
 
-        inline std::shared_ptr<Set> getVal() const { return m_Val; }
+        inline const Set* getVal() const { return m_Val; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
-        virtual std::shared_ptr<Set> getValuesSet() override;
+        virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
@@ -407,21 +435,21 @@ namespace RegularExpression
 
     class RangeNode : public CharValueNode
     {
-        std::shared_ptr<MultiInterval>    m_Val;
+        MultiInterval*    m_Val;
     public:
-        RangeNode();
+        explicit RangeNode(Arena& arena);
         void addInterval(const Interval& i);
 
-        inline std::shared_ptr<MultiInterval> getVal() const { return m_Val; }
+        inline const MultiInterval* getVal() const { return m_Val; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
-        virtual std::shared_ptr<Set> getValuesSet() override;
+        virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
@@ -433,23 +461,23 @@ namespace RegularExpression
 
     class ExceptNode : public CharValueNode
     {
-        std::shared_ptr<MultiAntiInterval>   m_Val;
+        MultiAntiInterval*   m_Val;
 
     public:
-        ExceptNode();
+        explicit ExceptNode(Arena& arena);
 
         void addException(const Interval&	exception);
 
-        inline std::shared_ptr<MultiAntiInterval> getVal() const { return m_Val; }
+        inline const MultiAntiInterval* getVal() const { return m_Val; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
-        virtual std::shared_ptr<Set> getValuesSet() override;
+        virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
@@ -464,7 +492,7 @@ namespace RegularExpression
         short		m_idLexAccepted;
 
     public:
-        EndNode(short idLexAccepted);
+        EndNode(Arena& arena, short idLexAccepted);
 
         inline short getIdLexAccepted() const { return m_idLexAccepted; }
 
@@ -472,10 +500,10 @@ namespace RegularExpression
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
-        virtual std::shared_ptr<Set> getValuesSet() override;
+        virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;
@@ -489,14 +517,16 @@ namespace RegularExpression
     class EmptyNode : public CharValueNode
     {
     public:
+        explicit EmptyNode(Arena& arena);
+
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
         virtual void computeLastPos() override;
 
-        virtual std::shared_ptr<Set> getValuesSet() override;
+        virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
-        virtual std::shared_ptr<BaseLexerTreeNode> clone() const override;
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
         virtual std::string toDebugString() const override;

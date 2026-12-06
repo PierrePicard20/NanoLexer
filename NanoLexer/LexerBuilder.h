@@ -40,10 +40,11 @@ namespace RegularExpression
         std::vector<std::pair<PositionSet, State*>>    m_transitions;     // vector expression, state
         short       m_idLexAccepted;      // -1 if none
         short       m_nbRef;
+        Arena*      m_arena;            // of the generator: receives the sets computed from m_transitions
 
         void printAction(bool isMainContext, std::ostringstream& scode, const State* nextState, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withOnFailure) const;
     public:
-        State(const PositionSet &a, short id, short acceptLex);
+        State(const PositionSet &a, short id, short acceptLex, Arena& arena);
         State(const State&) = delete;
         State(State&& s) noexcept;
 
@@ -69,7 +70,8 @@ namespace RegularExpression
 
     class LexerContext
     {
-        std::unique_ptr<BaseLexerTreeNode>	m_phead;
+        Arena&                              m_arena;    // of the generator, which owns the trees and m_phead
+        BaseLexerTreeNode*	                m_phead;
         std::map<PositionSet, State>        m_mapState;
         std::vector<State*>                 m_states;
 
@@ -85,7 +87,7 @@ namespace RegularExpression
         std::string     onMatchCode;
 
     public:
-        LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops);
+        LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, Arena& arena);
         LexerContext(const LexerContext& ctx) = delete;
         LexerContext(LexerContext&& cts) noexcept;
 
@@ -94,8 +96,7 @@ namespace RegularExpression
         inline const std::string& getName() const { return m_name; }
         inline void addPushContext(int idLex, LexerContext* ctx) { m_mapPush.emplace(idLex, ctx); }
 
-        void setExpRegList(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& list);
-        void addExpression(std::shared_ptr<BaseLexerTreeNode> expr);
+        void setExpRegList(const std::vector<BaseLexerTreeNode*>& list);
 
         void ComputeLexer();
 

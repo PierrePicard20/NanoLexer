@@ -9,6 +9,7 @@
 namespace RegularExpression
 {
 	class BaseLexerTreeNode;
+	class Arena;
 }
 
 namespace NanoLexer
@@ -71,11 +72,14 @@ namespace NanoLexer
 			bool hasMatchCode;	// set by addOnMatchCode(), even with an empty code
 			ActionOnMatch	action;	// default is none
 			std::string		pushedContext;	// valid only when action==ActionOnMatch::push
-			std::shared_ptr<RegularExpression::BaseLexerTreeNode>	tree;	// parsed 'expr', owned by this rule or macro; null after a syntax error
+			RegularExpression::BaseLexerTreeNode*	tree = nullptr;	// parsed 'expr', in the generator's arena; null after a syntax error
 		};
 
 		LexerGenerator(const std::string& name, bool throwEarly=false);
 		~LexerGenerator();
+		// the trees of the rules and macros point into the generator's arena and the rules refer to their generator
+		LexerGenerator(const LexerGenerator&) = delete;
+		LexerGenerator& operator=(const LexerGenerator&) = delete;
 
 		// Create a new expression associated with the current context. 'name' is the lexeme name (Lexeme enum element
 		// 'name_'); when empty, an expression made only of letters is its own name ("if" gives 'if_'), any other gets
@@ -203,6 +207,12 @@ namespace NanoLexer
 		void addErrorMessage(const std::string& msg);
 		void addErrorMessages(const std::vector<std::string>& msgs);
 	private:
+		// Memory of every syntax tree node and character set of this generator: the trees of its rules and macros, and
+		// also the intermediate sets created while generateLexer() builds the DFA, which accumulate in it until the
+		// generator is destroyed. A single arena keeps it simple: no lifetime rules between several arenas, and the
+		// memory it holds is small for the lexers built here. Declared first, so that it is released last
+		// (docs/adr/0001-syntax-tree-in-monotonic-arena.md).
+		std::unique_ptr<RegularExpression::Arena>	arena;
 		int								lexemeId;
 		bool							throwEarly;
 		std::vector<std::string>		errorMessages;
@@ -241,7 +251,7 @@ namespace NanoLexer
 
 		// Parses 'expr', resolving macro references with this generator's macros; syntax errors are added to the
 		// error messages, suffixed with 'postfixMsg'. Returns null after a syntax error.
-		std::shared_ptr<RegularExpression::BaseLexerTreeNode> parse(const std::string& expr, const std::string& postfixMsg);
+		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg);
 
 		void closeContext();
 	};

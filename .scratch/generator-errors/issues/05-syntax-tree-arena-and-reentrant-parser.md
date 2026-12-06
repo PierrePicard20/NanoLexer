@@ -1,8 +1,7 @@
 # Syntax trees and sets in a per-generator arena, Bison stack, reentrant parser
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
-Blocked by: 04
 
 ## Problem
 
@@ -30,7 +29,7 @@ Created during the triage of [04-expression-trees-shared-between-generators](04-
 **Summary:** Allocate syntax tree nodes and character sets in a per-generator `std::pmr::monotonic_buffer_resource` as raw pointers, put them on the Bison stack, and make the Bison parser reentrant
 
 **Current behavior:**
-Syntax tree nodes (`BaseLexerTreeNode` and its subclasses `ConcatNode`, `OrNode`, `OptionNode`, `PlusNode`, `StarNode`, `LeafNode`, `RangeNode`, `ExceptNode`, `EndNode`, `EmptyNode`) and character sets (`Set` and its subclasses `EmptySet`, `WholeSet`, `Interval`, `MultiInterval`, `MultiAntiInterval`) are owned through `shared_ptr` (and a `unique_ptr` for a context's head node in `LexerContext`). Nodes hold `std::set`-based `PositionSet`s, `std::vector`s of children and `shared_ptr<Set>` values; multi-intervals hold a `std::set<Interval>`. The set algebra (`intersectWith`, `unionWith`, `substract`, `reverse`, `clone`) returns new `shared_ptr<Set>`. The predefined classes (`Set::getWordSet()`, `getDigitSet()`, ..., `EmptySet::get()`, `WholeSet::get()`) are lazily created static `shared_ptr`s. The Bison grammar builds the tree on global side stacks (`stackNodes`, `stackSet`) and reports errors through globals; after issue 04 it also reads the current generator's macros through a global pointer set for the duration of a parse.
+Syntax tree nodes (`BaseLexerTreeNode` and its subclasses `ConcatNode`, `OrNode`, `OptionNode`, `PlusNode`, `StarNode`, `LeafNode`, `RangeNode`, `ExceptNode`, `EndNode`, `EmptyNode`) and character sets (`Set` and its subclasses `EmptySet`, `WholeSet`, `Interval`, `MultiInterval`, `MultiAntiInterval`) are owned through `shared_ptr` (and a `unique_ptr` for a context's head node in `LexerContext`). Nodes hold `std::set`-based `PositionSet`s, `std::vector`s of children and `shared_ptr<Set>` values; multi-intervals hold a `std::set<Interval>`. The set algebra (`intersectWith`, `unionWith`, `substract`, `reverse`, `clone`) returns new `shared_ptr<Set>`. The predefined classes (`Set::getWordSet()`, `getDigitSet()`, ..., `EmptySet::get()`, `WholeSet::get()`) are lazily created static `shared_ptr`s. The Bison grammar builds the tree on global side stacks (`stackNodes`, `stackSet`) and reports errors through globals (`errorMessages`, `postfixMsg`, read back with `getParsingErrorMessages()`); it reads the macro name from the scanner through the global `macroName`, and the current generator's macros through the global pointer `currentMacros` (`NanoLexer.y`), set by `parseString()` for the duration of a parse. Each `LexerGenerator::Expression` keeps its parsed tree in a public `std::shared_ptr<RegularExpression::BaseLexerTreeNode> tree` member (`include/NanoLexer.h`).
 
 **Desired behavior:**
 - Each `LexerGenerator` owns one arena, an object wrapping a `std::pmr::monotonic_buffer_resource`. Every node and every set it uses is created in that arena: the trees of its rules and macros, macro clones, end markers added by `generateLexer()`, and the intermediate sets created by the set algebra while the DFA is built. A comment where the arena is declared explains why there is a single arena (simplicity, no lifetime rules between arenas) and that intermediate sets accumulate in it until the generator is destroyed.
@@ -39,26 +38,28 @@ Syntax tree nodes (`BaseLexerTreeNode` and its subclasses `ConcatNode`, `OrNode`
 - `clone()` and the set operations take the destination arena explicitly.
 - The predefined classes and the empty and whole sets are function-local `static const` objects outside any arena, returned as `const Set*` (or the precise subclass pointer). They are immutable and shared by all generators.
 - The Bison semantic value union holds `RegularExpression::BaseLexerTreeNode*` and `RegularExpression::Set*`; rules use `$$` / `$n` instead of side stacks. `stackNodes` and `stackSet` no longer exist.
-- The Bison parser is pure (`%pure-parser`, `%parse-param`; Bison 2.4.1 must keep working). All of its state lives in a parse context passed by the caller: the arena, the current generator's macros, the error messages, `postfixMsg`, and the macro name passed from the scanner. The temporary global macro pointer left by issue 04 is removed. The Flex scanner keeps its own global state (position, verbatim mode, buffer) and is reset at the start of each parse; it only changes as needed to hand values to the pure parser (for example through `YY_DECL`).
+- The Bison parser is pure (`%pure-parser`, `%parse-param`; Bison 2.4.1 must keep working). All of its state lives in a parse context passed by the caller: the arena, the current generator's macros, the error messages, `postfixMsg`, and the macro name passed from the scanner. The global macro pointer `currentMacros` left by issue 04 is removed. The Flex scanner keeps its own global state (position, verbatim mode, buffer) and is reset at the start of each parse; it only changes as needed to hand values to the pure parser (for example through `YY_DECL`).
 - Behavior is unchanged: every debug string, error message and generated lexer is the same as before.
-- `CLAUDE.md` (architecture section, which mentions `stackNodes`, `stackSet`, `mapTree`, `errorMessages` as parser globals) is updated to describe the arena and the parse context, and points to ADR 0001.
+- `CLAUDE.md` (architecture section, which mentions `stackNodes`, `stackSet`, `errorMessages` as parser globals) is updated to describe the arena and the parse context, and points to ADR 0001.
 
 **Key interfaces:**
 - `BaseLexerTreeNode::clone()`: takes the destination arena, returns a raw pointer.
 - `Set` virtual operations and `clone()`: take the destination arena, return raw pointers; `PositionSet::intersectAll()` and `removeEachIn()` likewise.
 - `LexerContext::setExpRegList()` / `addExpression()` and its head node: raw pointers into the generator's arena.
 - `parseString()`: receives the parse context (or the arena and macros it is built from) and returns a raw pointer; errors come back through that context rather than `getParsingErrorMessages()`.
-- `LexerGenerator`: owns the arena; it must stay alive as long as anything built from its trees is used (its `LexerContext`s, `generateFiles()`).
+- `LexerGenerator`: owns the arena; it must stay alive as long as anything built from its trees is used (its `LexerContext`s, `generateFiles()`). The arena is declared in the public header `include/NanoLexer.h` (which then includes `<memory_resource>`). Since a `monotonic_buffer_resource` is neither copyable nor movable, `LexerGenerator` becomes neither copyable nor movable; this is intended (`DescriptionReader` already holds it through a `unique_ptr`, and the tests build it in place).
+- `MacroLookup` (`NanoLexer/shared.h`): hands back the macro's tree as a raw pointer instead of a `std::shared_ptr<BaseLexerTreeNode>&`.
+- `LexerGenerator::Expression::tree` and `LexerGenerator::parse()` (`include/NanoLexer.h`): raw pointers into the generator's arena.
 
 **Acceptance criteria:**
-- [ ] No `shared_ptr` or `unique_ptr` of `BaseLexerTreeNode`, `Set` or any of their subclasses remains in the library or the tests (a search for `shared_ptr<` / `unique_ptr<` / `make_shared<` / `make_unique<` on these types finds nothing).
-- [ ] `stackNodes`, `stackSet`, the global macro map and pointer, and the parser's global error messages, `postfixMsg` and macro name no longer exist; the Bison grammar declares a pure parser with a parse parameter.
-- [ ] Function-local `static const` objects replace the static `shared_ptr` predefined sets.
-- [ ] A comment at the arena's declaration explains the single-arena choice and the accumulation of intermediate sets.
-- [ ] A Debug-only test (MSVC CRT, `_CrtMemCheckpoint` / `_CrtMemDifference`, guarded by `_DEBUG` and `_MSC_VER`) builds a `LexerGenerator` with at least one macro, a pushed context with a pop rule, and expressions covering every node type and every set type (concatenation, alternation, `?`, `+`, `*`, `{n,m}`, a range, a negated range, a predefined class such as `\w`, a verbatim string), calls `generateLexer()`, destroys the generator, and finds no heap block left. Static predefined sets created during the test are created once before the first checkpoint so they do not count.
-- [ ] The set-algebra tests (`IntervalTestCase`, `MultiIntervalTestCase`, `MultiAntiIntervalTestCase`) use an arena and still check the same results.
-- [ ] The full suite passes in Debug and in Release, unchanged apart from the set-algebra tests' setup and the new tests; the headers generated by `testgen` and `nanolex` are byte-for-byte identical to the ones before the change.
-- [ ] `CLAUDE.md` describes the new structure and links ADR 0001.
+- [x] No `shared_ptr` or `unique_ptr` of `BaseLexerTreeNode`, `Set` or any of their subclasses remains in the library or the tests (a search for `shared_ptr<` / `unique_ptr<` / `make_shared<` / `make_unique<` on these types finds nothing).
+- [x] `stackNodes`, `stackSet`, the global macro pointer `currentMacros`, and the parser's global error messages, `postfixMsg` and macro name no longer exist; the Bison grammar declares a pure parser with a parse parameter.
+- [x] Function-local `static const` objects replace the static `shared_ptr` predefined sets.
+- [x] A comment at the arena's declaration explains the single-arena choice and the accumulation of intermediate sets.
+- [x] A Debug-only test (MSVC CRT, `_CrtMemCheckpoint` / `_CrtMemDifference`, guarded by `_DEBUG` and `_MSC_VER`) builds a `LexerGenerator` with at least one macro, a pushed context with a pop rule, and expressions covering every node type and every set type (concatenation, alternation, `?`, `+`, `*`, `{n,m}`, a range, a negated range, a predefined class such as `\w`, a verbatim string), calls `generateLexer()`, destroys the generator, and finds no heap block left. Static predefined sets created during the test are created once before the first checkpoint so they do not count.
+- [x] The set-algebra tests (`IntervalTestCase`, `MultiIntervalTestCase`, `MultiAntiIntervalTestCase`) use an arena and still check the same results.
+- [x] The full suite passes in Debug and in Release, unchanged apart from the set-algebra tests' setup and the new tests; the headers generated by `testgen` and `nanolex` are byte-for-byte identical to the ones before the change.
+- [x] `CLAUDE.md` describes the new structure and links ADR 0001.
 
 **Out of scope:**
 - A reentrant Flex scanner, or any change of the Flex/Bison versions or of the build prerequisites.
@@ -66,3 +67,22 @@ Syntax tree nodes (`BaseLexerTreeNode` and its subclasses `ConcatNode`, `OrNode`
 - Freeing memory before the generator is destroyed (a scratch arena for DFA construction).
 - Supporting several `generateLexer()` calls (rejected by issue 04).
 - Any change of behavior, error message or generated code.
+
+> *This was generated by AI during triage.*
+
+Re-triaged on 2026-12-06 after issue 04 was resolved (commit b7c7b85). Status stays `ready-for-agent`. Changes to the brief:
+
+- No longer blocked: issue 04 is resolved.
+- 04 removed the global macro map and `mapTree`; what remains to remove is the global pointer `currentMacros`. The current-behavior section, the desired behavior and the acceptance criteria now say so, and the `CLAUDE.md` item no longer mentions `mapTree`.
+- Key interfaces now list `MacroLookup`, the public `LexerGenerator::Expression::tree` and `LexerGenerator::parse()`, and state that `LexerGenerator` becomes neither copyable nor movable because of the arena, which is intended.
+- Checked: Bison 2.4.1 is the version installed and supports `%pure-parser` / `%parse-param`; no arena or `pmr` code exists yet; nothing in `.out-of-scope/` relates to this issue.
+
+Implemented on 2026-12-06 (uncommitted). All acceptance criteria verified: 221 tests pass in Debug, 220 pass + 1 skipped (the Debug-only leak test) in Release, and the 22 headers generated by `testgen` and `nanolex` are byte-for-byte identical to the ones of commit b7c7b85, in both configurations. The leak test was checked to fail (26 blocks left) when the scanner buffer is not released.
+
+Implementation notes:
+
+- `RegularExpression::Arena` (`LexerTreeNode.h`) wraps the `monotonic_buffer_resource` and creates objects with `make<T>()`. `LexerGenerator` holds it through a `std::unique_ptr<RegularExpression::Arena>` declared first, so the public header only forward-declares `Arena` and needs no `<memory_resource>`. `LexerGenerator` is neither copyable (copy deleted explicitly) nor movable (no move is declared).
+- `State` keeps a pointer to the arena (its equality, redundant-transition removal and code emission compute sets), and `LexerContext` receives it in its constructor.
+- `parseString(str, ParseContext&)` returns `ParseContext::lastNode`, the last node built: after a syntax error this is the node the side stack had on top, so `generateLexer()` still builds a DFA from the same partial tree as before before reporting the error.
+- Two leaks of the old code are gone: the Flex buffer created by `yy_scan_string()` at each parse is now released with `yy_delete_buffer()`, and the parser no longer extends the shared predefined set in a character set such as `[\wx]` (`charset: class_char` now copies the class into the arena; no test or generated lexer used this).
+- Removed dead code: `LexerContext::addExpression()` (declared, never defined) and `LeafNode(CHARSET_TYPE)` (unused).

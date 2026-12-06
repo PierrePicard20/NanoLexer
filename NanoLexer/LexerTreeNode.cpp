@@ -65,31 +65,28 @@ namespace RegularExpression
     }
 
     ///////////////////////////////////////////////////////////////
-    //	class PositionSet
+    //	class BaseLexerTreeNode
 
-    PositionSet::PositionSet(const PositionSet &s)
-        :std::set<CharValueNode*>(s)
+    BaseLexerTreeNode::BaseLexerTreeNode(Arena& arena)
+        :m_FirstPos(arena.resource()), m_LastPos(arena.resource()), m_NextPos(arena.resource())
     {
-        for (auto set : s)
-        {
-            insert(set);
-        }
     }
 
     ///////////////////////////////////////////////////////////////
     //	class ConcatNode
 
-    ConcatNode::ConcatNode()
+    ConcatNode::ConcatNode(Arena& arena)
+        :BaseLexerTreeNode(arena), m_Children(arena.resource())
     {
     }
 
-    ConcatNode::ConcatNode(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& children)
-        :m_Children(std::move(children))
+    ConcatNode::ConcatNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children)
+        :BaseLexerTreeNode(arena), m_Children(children.begin(), children.end(), arena.resource())
     {
         assert(m_Children[0]);
     }
 
-    void ConcatNode::addChild(std::shared_ptr<BaseLexerTreeNode>	child)
+    void ConcatNode::addChild(BaseLexerTreeNode*	child)
     {
         m_Children.push_back(child);
     }
@@ -104,12 +101,12 @@ namespace RegularExpression
         return true;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> ConcatNode::clone() const
+    BaseLexerTreeNode* ConcatNode::clone(Arena& arena) const
     {
-        auto concat = std::make_shared<ConcatNode>();
+        auto concat = arena.make<ConcatNode>(arena);
         for (auto child : m_Children)
         {
-            concat->m_Children.push_back(child->clone());
+            concat->m_Children.push_back(child->clone(arena));
             assert(m_Children.back());
         }
         return concat;
@@ -143,7 +140,7 @@ namespace RegularExpression
     void ConcatNode::computeNextPos()
     {
         std::vector<BaseLexerTreeNode*> arrayPrevious;
-        for (const auto &child : m_Children)
+        for (auto *child : m_Children)
         {
             for (auto *previous : arrayPrevious)
             {
@@ -154,7 +151,7 @@ namespace RegularExpression
             }
             if (!child->nullable())
                 arrayPrevious.clear();
-            arrayPrevious.push_back(child.get());
+            arrayPrevious.push_back(child);
             child->computeNextPos();
         }
     }
@@ -162,7 +159,7 @@ namespace RegularExpression
     void ConcatNode::computeFirstPos()
     {
         auto nullable = true;
-        for (const auto &child : m_Children)
+        for (auto *child : m_Children)
         {
             child->computeFirstPos();
             if (nullable)
@@ -179,7 +176,7 @@ namespace RegularExpression
             ; iter != m_Children.rend()
             ; iter++)
         {
-            const auto &child = *iter;
+            auto *child = *iter;
             child->computeLastPos();
             if (nullable)
                 addLast(child->getLastPos());
@@ -204,16 +201,17 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class OrNode
 
-    OrNode::OrNode()
+    OrNode::OrNode(Arena& arena)
+        :BaseLexerTreeNode(arena), m_Children(arena.resource())
     {
     }
 
-    OrNode::OrNode(std::vector<std::shared_ptr<BaseLexerTreeNode>>&& children)
-        :m_Children(std::move(children))
+    OrNode::OrNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children)
+        :BaseLexerTreeNode(arena), m_Children(children.begin(), children.end(), arena.resource())
     {
     }
 
-    void OrNode::addChild(std::shared_ptr<BaseLexerTreeNode>	child)
+    void OrNode::addChild(BaseLexerTreeNode*	child)
     {
         m_Children.push_back(child);
     }
@@ -228,12 +226,12 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> OrNode::clone() const
+    BaseLexerTreeNode* OrNode::clone(Arena& arena) const
     {
-        auto node = std::make_shared<OrNode>();
+        auto node = arena.make<OrNode>(arena);
         for (auto child : m_Children)
         {
-            node->m_Children.push_back(child->clone());
+            node->m_Children.push_back(child->clone(arena));
         }
         return node;
     }
@@ -265,7 +263,7 @@ namespace RegularExpression
 
     void OrNode::computeNextPos()
     {
-        for (const auto &child : m_Children)
+        for (auto *child : m_Children)
         {
             child->computeNextPos();
         }
@@ -273,7 +271,7 @@ namespace RegularExpression
 
     void OrNode::computeFirstPos()
     {
-        for (const auto &child : m_Children)
+        for (auto *child : m_Children)
         {
             child->computeFirstPos();
             addFirst(child->getFirstPos());
@@ -282,7 +280,7 @@ namespace RegularExpression
 
     void OrNode::computeLastPos()
     {
-        for (const auto &child : m_Children)
+        for (auto *child : m_Children)
         {
             child->computeLastPos();
             addLast(child->getLastPos());
@@ -305,8 +303,8 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class OptionNode
 
-    OptionNode::OptionNode(std::shared_ptr<BaseLexerTreeNode>	child)
-        :m_pChild(child)
+    OptionNode::OptionNode(Arena& arena, BaseLexerTreeNode*	child)
+        :BaseLexerTreeNode(arena), m_pChild(child)
     {
     }
 
@@ -315,9 +313,9 @@ namespace RegularExpression
         return true;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> OptionNode::clone() const
+    BaseLexerTreeNode* OptionNode::clone(Arena& arena) const
     {
-        return std::make_shared<OptionNode>(m_pChild->clone());
+        return arena.make<OptionNode>(arena, m_pChild->clone(arena));
     }
 
     std::string OptionNode::toDebugString() const
@@ -365,8 +363,8 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class PlusNode
 
-    PlusNode::PlusNode(std::shared_ptr<BaseLexerTreeNode>	child)
-        :m_pChild(child)
+    PlusNode::PlusNode(Arena& arena, BaseLexerTreeNode*	child)
+        :BaseLexerTreeNode(arena), m_pChild(child)
     {
     }
 
@@ -375,9 +373,9 @@ namespace RegularExpression
         return m_pChild->nullable();
     }
 
-    std::shared_ptr<BaseLexerTreeNode> PlusNode::clone() const
+    BaseLexerTreeNode* PlusNode::clone(Arena& arena) const
     {
-        return std::make_shared<PlusNode>(m_pChild->clone());
+        return arena.make<PlusNode>(arena, m_pChild->clone(arena));
     }
 
     std::string PlusNode::toDebugString() const
@@ -426,10 +424,10 @@ namespace RegularExpression
 #endif
 
     ///////////////////////////////////////////////////////////////
-    //	class LeafNode
+    //	class StarNode
 
-    StarNode::StarNode(std::shared_ptr<BaseLexerTreeNode>	child)
-        :m_pChild(child)
+    StarNode::StarNode(Arena& arena, BaseLexerTreeNode*	child)
+        :BaseLexerTreeNode(arena), m_pChild(child)
     {
     }
 
@@ -459,9 +457,9 @@ namespace RegularExpression
         return true;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> StarNode::clone() const
+    BaseLexerTreeNode* StarNode::clone(Arena& arena) const
     {
-        return std::make_shared<StarNode>(m_pChild);
+        return arena.make<StarNode>(arena, m_pChild);
     }
 
     std::string StarNode::toDebugString() const
@@ -491,16 +489,9 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class LeafNode
 
-    LeafNode::LeafNode(CHARSET_TYPE val)
-    {
-        auto v = std::make_shared<MultiInterval>();
-		v->addInterval(Interval(val, val));
-        m_Val = v;
-    }
-
-	LeafNode::LeafNode(std::shared_ptr<Set> i)
+	LeafNode::LeafNode(Arena& arena, const Set* i)
+        :CharValueNode(arena), m_Val(i)
 	{
-		m_Val = i;
 	}
 
     bool LeafNode::nullable()
@@ -508,10 +499,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> LeafNode::clone() const
+    BaseLexerTreeNode* LeafNode::clone(Arena& arena) const
     {
-		std::shared_ptr<Set> val = std::dynamic_pointer_cast<Set>(m_Val->clone());
-        return std::make_shared<LeafNode>(val);
+        return arena.make<LeafNode>(arena, m_Val->clone(arena));
     }
 
     bool LeafNode::operator==(const CharValueNode & node) const
@@ -549,7 +539,7 @@ namespace RegularExpression
         addLast(this);
     }
 
-    std::shared_ptr<Set> LeafNode::getValuesSet()
+    const Set* LeafNode::getValuesSet()
     {
         return m_Val;
     }
@@ -567,9 +557,9 @@ namespace RegularExpression
 
     ///////////////////////////////////////////////////////////////
     //	class RangeNode
-    RangeNode::RangeNode()
+    RangeNode::RangeNode(Arena& arena)
+        :CharValueNode(arena), m_Val(arena.make<MultiInterval>(arena))
     {
-        m_Val = std::make_shared<MultiInterval>();
     }
 
     void RangeNode::addInterval(const Interval& i)
@@ -592,7 +582,7 @@ namespace RegularExpression
         addLast(this);
     }
 
-    std::shared_ptr<Set> RangeNode::getValuesSet()
+    const Set* RangeNode::getValuesSet()
     {
         return m_Val;
     }
@@ -602,9 +592,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> RangeNode::clone() const
+    BaseLexerTreeNode* RangeNode::clone(Arena& arena) const
     {
-        auto p = std::make_shared<RangeNode>();
+        auto p = arena.make<RangeNode>(arena);
         for (const auto& inter : m_Val->getIntervals())
         {
             p->addInterval(inter);
@@ -647,9 +637,9 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class ExceptNode
 
-    ExceptNode::ExceptNode()
+    ExceptNode::ExceptNode(Arena& arena)
+        :CharValueNode(arena), m_Val(arena.make<MultiAntiInterval>(arena))
     {
-        m_Val = std::make_shared<MultiAntiInterval>();
     }
 
     void ExceptNode::addException(const Interval&	exception)
@@ -672,7 +662,7 @@ namespace RegularExpression
         addLast(this);
     }
 
-    std::shared_ptr<Set> ExceptNode::getValuesSet()
+    const Set* ExceptNode::getValuesSet()
     {
         return m_Val;
     }
@@ -682,9 +672,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> ExceptNode::clone() const
+    BaseLexerTreeNode* ExceptNode::clone(Arena& arena) const
     {
-        auto node = std::make_shared<ExceptNode>();
+        auto node = arena.make<ExceptNode>(arena);
         for (const auto& val : m_Val->getIntervals())
         {
             node->addException(val);
@@ -726,7 +716,8 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class EndNode
 
-    EndNode::EndNode(short idLexAccepted)
+    EndNode::EndNode(Arena& arena, short idLexAccepted)
+        :CharValueNode(arena)
     {
         m_idLexAccepted = idLexAccepted;
     }
@@ -736,9 +727,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> EndNode::clone() const
+    BaseLexerTreeNode* EndNode::clone(Arena& arena) const
     {
-        return std::make_shared<EndNode>(m_idLexAccepted);
+        return arena.make<EndNode>(arena, m_idLexAccepted);
     }
 
     bool EndNode::operator==(const CharValueNode & node) const
@@ -784,7 +775,7 @@ namespace RegularExpression
         addLast(this);
     }
 
-    std::shared_ptr<Set> EndNode::getValuesSet()
+    const Set* EndNode::getValuesSet()
     {
         return EmptySet::get();
     }
@@ -801,14 +792,19 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class EmptyNode
 
+    EmptyNode::EmptyNode(Arena& arena)
+        :CharValueNode(arena)
+    {
+    }
+
     bool EmptyNode::nullable()
     {
         return true;
     }
 
-    std::shared_ptr<BaseLexerTreeNode> EmptyNode::clone() const
+    BaseLexerTreeNode* EmptyNode::clone(Arena& arena) const
     {
-        return std::make_shared<EmptyNode>();
+        return arena.make<EmptyNode>(arena);
     }
 
     bool EmptyNode::operator==(const CharValueNode & node) const
@@ -849,7 +845,7 @@ namespace RegularExpression
     {
     }
 
-    std::shared_ptr<Set> EmptyNode::getValuesSet()
+    const Set* EmptyNode::getValuesSet()
     {
         return EmptySet::get();
     }
@@ -857,208 +853,120 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	classes Set
 
-	std::shared_ptr<MultiInterval> Set::wordSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::aphabeticSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::alphanumericSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::lowerSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::upperSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::digitSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::hexaDigitSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::spaceSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::blankSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::controlSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::printSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::graphSet = nullptr;
-	std::shared_ptr<MultiInterval> Set::punctSet = nullptr;
-
-	std::shared_ptr<MultiInterval> Set::getWordSet()
+	const MultiInterval* Set::getWordSet()
 	{
-		if (!wordSet)
-		{
-			wordSet = std::make_shared<MultiInterval>();
-			wordSet->addInterval(Interval('0', '9'));
-			wordSet->addInterval(Interval('a', 'z'));
-			wordSet->addInterval(Interval('A', 'Z'));
-			wordSet->addInterval(Interval('_', '_'));
-		}
-		return wordSet;
+		static const MultiInterval set{ Interval('0', '9'), Interval('a', 'z'), Interval('A', 'Z'), Interval('_', '_') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getAlphabeticSet()
+	const MultiInterval* Set::getAlphabeticSet()
 	{
-		if (!aphabeticSet)
-		{
-			aphabeticSet = std::make_shared<MultiInterval>();
-			aphabeticSet->addInterval(Interval('a', 'z'));
-			aphabeticSet->addInterval(Interval('A', 'Z'));
-		}
-		return aphabeticSet;
+		static const MultiInterval set{ Interval('a', 'z'), Interval('A', 'Z') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getAlphanumericSet()
+	const MultiInterval* Set::getAlphanumericSet()
 	{
-		if (!alphanumericSet)
-		{
-			alphanumericSet = std::make_shared<MultiInterval>();
-			alphanumericSet->addInterval(Interval('0','9'));
-			alphanumericSet->addInterval(Interval('a', 'z'));
-			alphanumericSet->addInterval(Interval('A', 'Z'));
-		}
-		return alphanumericSet;
+		static const MultiInterval set{ Interval('0', '9'), Interval('a', 'z'), Interval('A', 'Z') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getLowerSet()
+	const MultiInterval* Set::getLowerSet()
 	{
-		if (!lowerSet)
-		{
-			lowerSet = std::make_shared<MultiInterval>();
-			lowerSet->addInterval(Interval('a', 'z'));
-		}
-		return lowerSet;
+		static const MultiInterval set{ Interval('a', 'z') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getUpperSet()
+	const MultiInterval* Set::getUpperSet()
 	{
-		if (!upperSet)
-		{
-			upperSet = std::make_shared<MultiInterval>();
-			upperSet->addInterval(Interval('A', 'Z'));
-		}
-		return upperSet;
+		static const MultiInterval set{ Interval('A', 'Z') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getDigitSet()
+	const MultiInterval* Set::getDigitSet()
 	{
-		if (!digitSet)
-		{
-			digitSet = std::make_shared<MultiInterval>();
-			digitSet->addInterval(Interval('0', '9'));
-
-		}
-		return digitSet;
+		static const MultiInterval set{ Interval('0', '9') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getHexaDigitSet()
+	const MultiInterval* Set::getHexaDigitSet()
 	{
-		if (!hexaDigitSet)
-		{
-			hexaDigitSet = std::make_shared<MultiInterval>();
-			hexaDigitSet->addInterval(Interval('0', '9'));
-			hexaDigitSet->addInterval(Interval('a', 'f'));
-			hexaDigitSet->addInterval(Interval('A', 'F'));
-		}
-		return hexaDigitSet;
+		static const MultiInterval set{ Interval('0', '9'), Interval('a', 'f'), Interval('A', 'F') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getSpaceSet()
+	const MultiInterval* Set::getSpaceSet()
 	{
-		if (!spaceSet)
-		{
-			spaceSet = std::make_shared<MultiInterval>();
-			spaceSet->addInterval(Interval(' ', ' '));
-			spaceSet->addInterval(Interval('\t', '\t'));
-			spaceSet->addInterval(Interval('\n', '\n'));
-			spaceSet->addInterval(Interval('\v', '\v'));
-			spaceSet->addInterval(Interval('\f', '\f'));
-			spaceSet->addInterval(Interval('\r', '\r'));
-		}
-		return spaceSet;
+		static const MultiInterval set{ Interval(' ', ' '), Interval('\t', '\t'), Interval('\n', '\n'), Interval('\v', '\v'), Interval('\f', '\f'), Interval('\r', '\r') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getBlankSet()
+	const MultiInterval* Set::getBlankSet()
 	{
-		if (!blankSet)
-		{
-			blankSet = std::make_shared<MultiInterval>();
-			blankSet->addInterval(Interval(' ', ' '));
-			blankSet->addInterval(Interval('\t', '\t'));
-		}
-		return blankSet;
+		static const MultiInterval set{ Interval(' ', ' '), Interval('\t', '\t') };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getControlSet()
+	const MultiInterval* Set::getControlSet()
 	{
-		if (!controlSet)
-		{
-			controlSet = std::make_shared<MultiInterval>();
-			controlSet->addInterval(Interval(0, 31));
-			controlSet->addInterval(Interval(127, 127));
-		}
-		return controlSet;
+		static const MultiInterval set{ Interval(0, 31), Interval(127, 127) };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getPrintSet()
+	const MultiInterval* Set::getPrintSet()
 	{
-		if (!printSet)
-		{
-			printSet = std::make_shared<MultiInterval>();
-			printSet->addInterval(Interval(32, 126));
-		}
-		return printSet;
+		static const MultiInterval set{ Interval(32, 126) };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getGraphSet()
+	const MultiInterval* Set::getGraphSet()
 	{
-		if (!graphSet)
-		{
-			graphSet = std::make_shared<MultiInterval>();
-			graphSet->addInterval(Interval(33, 126));
-		}
-		return graphSet;
+		static const MultiInterval set{ Interval(33, 126) };
+		return &set;
 	}
-	std::shared_ptr<MultiInterval> Set::getPunctSet()
+	const MultiInterval* Set::getPunctSet()
 	{
-		if (!punctSet)
-		{
-			punctSet = std::make_shared<MultiInterval>();
-			punctSet->addInterval(Interval(33, 47));
-			punctSet->addInterval(Interval(58, 64));
-			punctSet->addInterval(Interval(91, 96));
-			punctSet->addInterval(Interval(123, 126));
-		}
-		return punctSet;
+		static const MultiInterval set{ Interval(33, 47), Interval(58, 64), Interval(91, 96), Interval(123, 126) };
+		return &set;
 	}
 
-    std::shared_ptr<Interval> Set::convertToInterval(std::shared_ptr<Set> s)
+    const Interval* Set::convertToInterval(const Set* s, Arena& arena)
     {
-        auto *interval = dynamic_cast<const Interval*>(s.get());
+        auto *interval = dynamic_cast<const Interval*>(s);
         if (interval)
-            return std::static_pointer_cast<Interval>(s);
-        auto *multi = dynamic_cast<const MultiInterval*>(s.get());
+            return interval;
+        auto *multi = dynamic_cast<const MultiInterval*>(s);
         if (multi && multi->getIntervals().size() == 1)
         {
             const auto& i = *multi->getIntervals().begin();
-            return std::make_shared<Interval>(i.getMin(), i.getMax());
+            return arena.make<Interval>(i.getMin(), i.getMax());
         }
         return nullptr;
     }
 
-    std::shared_ptr<EmptySet> EmptySet::emptySet=nullptr;
-
-    std::shared_ptr<EmptySet> EmptySet::get()
+    const EmptySet* EmptySet::get()
     {
-        if (emptySet == nullptr)
-            emptySet = std::shared_ptr<EmptySet>(new EmptySet());
-        return emptySet;
+        static const EmptySet emptySet;
+        return &emptySet;
     }
 
     EmptySet::EmptySet() {}
 
-    std::shared_ptr<Set> EmptySet::intersectWith(std::shared_ptr<Set> i) const
+    const Set* EmptySet::intersectWith(const Set* i, Arena& arena) const
     {
         return get();
     }
 
-    std::shared_ptr<Set> EmptySet::unionWith(std::shared_ptr<Set> i) const
+    const Set* EmptySet::unionWith(const Set* i, Arena& arena) const
     {
         return i;
     }
 
-    std::shared_ptr<Set> EmptySet::substract(std::shared_ptr<Set> i) const
+    const Set* EmptySet::substract(const Set* i, Arena& arena) const
     {
         return get();
     }
 
-    std::shared_ptr<Set> EmptySet::reverse() const
+    const Set* EmptySet::reverse(Arena& arena) const
     {
         return WholeSet::get();
     }
 
     bool EmptySet::operator ==(const Set& s) const
     {
-        return &s==(Set*)emptySet.get();
+        return &s == get();
     }
 
-    std::shared_ptr<Set> EmptySet::clone() const
+    const Set* EmptySet::clone(Arena& arena) const
     {
         return get();
     }
@@ -1074,43 +982,40 @@ namespace RegularExpression
         return "()";
     }
 
-    std::shared_ptr<WholeSet> WholeSet::wholeSet = nullptr;
-
-    std::shared_ptr<WholeSet> WholeSet::get()
+    const WholeSet* WholeSet::get()
     {
-        if (wholeSet == nullptr)
-            wholeSet = std::shared_ptr<WholeSet>(new WholeSet());
-        return wholeSet;
+        static const WholeSet wholeSet;
+        return &wholeSet;
     }
 
     WholeSet::WholeSet() {}
 
-    std::shared_ptr<Set> WholeSet::intersectWith(std::shared_ptr<Set> i) const
+    const Set* WholeSet::intersectWith(const Set* i, Arena& arena) const
     {
         return i;
     }
 
-    std::shared_ptr<Set> WholeSet::unionWith(std::shared_ptr<Set> i) const
+    const Set* WholeSet::unionWith(const Set* i, Arena& arena) const
     {
         return get();
     }
 
-    std::shared_ptr<Set> WholeSet::substract(std::shared_ptr<Set> i) const
+    const Set* WholeSet::substract(const Set* i, Arena& arena) const
     {
-        return i->reverse();
+        return i->reverse(arena);
     }
 
-    std::shared_ptr<Set> WholeSet::reverse() const
+    const Set* WholeSet::reverse(Arena& arena) const
     {
         return EmptySet::get();
     }
 
     bool WholeSet::operator ==(const Set& s) const
     {
-        return &s == (Set*)wholeSet.get();
+        return &s == get();
     }
 
-    std::shared_ptr<Set> WholeSet::clone() const
+    const Set* WholeSet::clone(Arena& arena) const
     {
         return get();
     }
@@ -1132,151 +1037,167 @@ namespace RegularExpression
         m_max = max;
     }
 
-    std::shared_ptr<Interval> Interval::intersectWith(const Interval &i) const
+    bool Interval::intersects(const Interval &i) const
     {
-        if (m_min <= i.getMax() && m_min >= i.getMin())
-            return std::make_shared<Interval>(m_min, m_max > i.getMax() ? i.getMax() : m_max);
-        else if (m_max <= i.getMax() && m_max >= i.getMin())
-            return std::make_shared<Interval>(m_min < i.getMin() ? i.getMin() : m_min, m_max);
-        else if (m_min <= i.getMin() && m_max >= i.getMax())
-            return std::make_shared<Interval>(i);
-        return nullptr;
+        return (m_min <= i.getMax() && m_min >= i.getMin())
+            || (m_max <= i.getMax() && m_max >= i.getMin())
+            || (m_min <= i.getMin() && m_max >= i.getMax());
     }
 
-    std::shared_ptr<Set> Interval::unionWith(const Interval &i) const
+    bool Interval::mergeWith(const Interval &i, Interval& merged) const
     {
-        auto intersect = intersectWith(i);
-        if (intersect)
+        if (intersects(i))
         {
-            return std::make_shared<Interval>(m_min<i.getMin() ? m_min : i.getMin(), m_max>i.getMax() ? m_max : i.getMax());
+            merged = Interval(m_min<i.getMin() ? m_min : i.getMin(), m_max>i.getMax() ? m_max : i.getMax());
+            return true;
         }
         else if ((m_max + 1) == i.m_min)
         {
-            return std::make_shared<Interval>(m_min, i.m_max);
+            merged = Interval(m_min, i.m_max);
+            return true;
         }
         else if ((i.m_max + 1) == m_min)
         {
-            return std::make_shared<Interval>(i.m_min, m_max);
+            merged = Interval(i.m_min, m_max);
+            return true;
         }
-        else
-        {
-            std::set<Interval>  set;
-            set.insert(Interval(m_min, m_max));
-            set.insert(Interval(i.m_min, i.m_max));
-            return std::make_shared<MultiInterval>(std::move(set));
-        }
+        return false;
     }
 
-    std::shared_ptr<Set> Interval::substract(const Interval & i) const
+    const Interval* Interval::intersectWith(const Interval &i, Arena& arena) const
+    {
+        if (m_min <= i.getMax() && m_min >= i.getMin())
+            return arena.make<Interval>(m_min, m_max > i.getMax() ? i.getMax() : m_max);
+        else if (m_max <= i.getMax() && m_max >= i.getMin())
+            return arena.make<Interval>(m_min < i.getMin() ? i.getMin() : m_min, m_max);
+        else if (m_min <= i.getMin() && m_max >= i.getMax())
+            return arena.make<Interval>(i);
+        return nullptr;
+    }
+
+    const Set* Interval::unionWith(const Interval &i, Arena& arena) const
+    {
+        Interval merged(0, 0);
+        if (mergeWith(i, merged))
+            return arena.make<Interval>(merged);
+        // disjoint and not adjacent
+        auto multi = arena.make<MultiInterval>(arena);
+        multi->addInterval(*this);
+        multi->addInterval(i);
+        return multi;
+    }
+
+    const Set* Interval::substract(const Interval & i, Arena& arena) const
     {
         if (getMin() > i.getMax() || getMax() < i.getMin()) // disjoined sets
         {
-            return std::make_shared<Interval>(*this);
+            return arena.make<Interval>(*this);
         }
 
         if (getMin() < i.getMin())
         {
             if (getMax() > i.getMax())
             {
-                std::set<Interval>  set;
-                set.insert(Interval(getMin(), i.getMin() - 1));
-                set.insert(Interval(i.getMax() + 1, getMax()));
-                return std::make_shared<MultiInterval>(std::move(set));
+                // two parts, neither adjacent to the other
+                auto multi = arena.make<MultiInterval>(arena);
+                multi->addInterval(Interval(getMin(), i.getMin() - 1));
+                multi->addInterval(Interval(i.getMax() + 1, getMax()));
+                return multi;
             }
             else if (getMax() >= i.getMin())
             {
-                return std::make_shared<Interval>(getMin(), i.getMin() - 1);
+                return arena.make<Interval>(getMin(), i.getMin() - 1);
             }
         }
         else if (getMax() > i.getMax())
         {
-            return std::make_shared<Interval>(i.getMax()+1, getMax());
+            return arena.make<Interval>(i.getMax()+1, getMax());
         }
         return EmptySet::get(); // remains nothing
     }
 
-    std::shared_ptr<Set> Interval::intersectWith(std::shared_ptr<Set> i) const
+    const Set* Interval::intersectWith(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i.get());
+        auto *interval = dynamic_cast<const Interval*>(i);
         if (interval)
         {
-            auto intersect = intersectWith(*interval);
+            auto intersect = intersectWith(*interval, arena);
             if (intersect)
                 return intersect;
             return EmptySet::get();
         }
-        auto *multi = dynamic_cast<const MultiInterval*>(i.get());
+        auto *multi = dynamic_cast<const MultiInterval*>(i);
         if (multi)
         {
-            auto intersect = multi->intersectWith(*this);
+            auto intersect = multi->intersectWith(*this, arena);
             if (intersect)
                 return intersect;
             return EmptySet::get();
         }
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get());
+        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
         if (multiAnti)
-            return multiAnti->intersectWith(*this);
-        auto *whole = dynamic_cast<const WholeSet*>(i.get());
+            return multiAnti->intersectWith(*this, arena);
+        auto *whole = dynamic_cast<const WholeSet*>(i);
         if (whole)
-            return clone();
+            return clone(arena);
 
         return EmptySet::get();
     }
 
-    std::shared_ptr<Set> Interval::unionWith(std::shared_ptr<Set> i) const
+    const Set* Interval::unionWith(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i.get());
+        auto *interval = dynamic_cast<const Interval*>(i);
         if (interval)
-            return unionWith(*interval);
-        auto *multi = dynamic_cast<const MultiInterval*>(i.get());
+            return unionWith(*interval, arena);
+        auto *multi = dynamic_cast<const MultiInterval*>(i);
         if (multi)
-            return multi->unionWith(*this);
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get());
+            return multi->unionWith(*this, arena);
+        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
         if (multiAnti)
-            return multiAnti->unionWith(*this);
-        auto *whole = dynamic_cast<const WholeSet*>(i.get());
+            return multiAnti->unionWith(*this, arena);
+        auto *whole = dynamic_cast<const WholeSet*>(i);
         if (whole)
             return WholeSet::get();
 
-        return clone();   // result of intersect with empty set
+        return clone(arena);   // result of intersect with empty set
     }
 
-    std::shared_ptr<Set> Interval::substract(std::shared_ptr<Set> i) const
+    const Set* Interval::substract(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i.get());
+        auto *interval = dynamic_cast<const Interval*>(i);
         if (interval)
-            return substract(*interval);
-        auto *multi = dynamic_cast<const MultiInterval*>(i.get());
+            return substract(*interval, arena);
+        auto *multi = dynamic_cast<const MultiInterval*>(i);
         if (multi)
         {
-            std::shared_ptr<Set> res = std::make_shared<Interval>(*this);
+            const Set* res = arena.make<Interval>(*this);
             for (const auto& interval : multi->getIntervals())
             {
-                res = res->substract(std::make_shared<Interval>(interval));
+                res = res->substract(arena.make<Interval>(interval), arena);
             }
             return res;
         }
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get());
+        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
         if (multiAnti)
         {
-            std::shared_ptr<Set> res = EmptySet::get();
+            const Set* res = EmptySet::get();
             for (const auto& antiInterval : multiAnti->getIntervals())
             {
-                auto temp = intersectWith(antiInterval);
-                res = res->unionWith(temp);
+                const Set* temp = intersectWith(antiInterval, arena);
+                res = res->unionWith(temp, arena);
             }
             return res;
         }
-        auto *whole = dynamic_cast<const WholeSet*>(i.get());
+        auto *whole = dynamic_cast<const WholeSet*>(i);
         if (whole)
             return EmptySet::get();
 
-        return clone();
+        return clone(arena);
     }
 
-    std::shared_ptr<Set> Interval::reverse() const
+    const Set* Interval::reverse(Arena& arena) const
     {
-        auto anti = std::make_shared<MultiAntiInterval>();
+        auto anti = arena.make<MultiAntiInterval>(arena);
         anti->addInterval(*this);
         return anti;
     }
@@ -1296,9 +1217,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<Set> Interval::clone() const
+    const Set* Interval::clone(Arena& arena) const
     {
-        return std::make_shared<Interval>(m_min, m_max);
+        return arena.make<Interval>(m_min, m_max);
     }
 
     std::string Interval::toCpp(const std::string & varName, bool inverse) const
@@ -1338,36 +1259,38 @@ namespace RegularExpression
         return str;
     }
 
-    MultiInterval::MultiInterval() {}
-
-    MultiInterval::MultiInterval(const MultiInterval &m)
+    MultiInterval::MultiInterval(Arena& arena)
+        :m_intervals(arena.resource())
     {
-        for (const auto& interval : m.m_intervals)
-            m_intervals.insert(interval);
     }
 
-    MultiInterval::MultiInterval(std::set<Interval>&& s)
-        :m_intervals(std::move(s))
+    MultiInterval::MultiInterval(const MultiInterval &m, Arena& arena)
+        :m_intervals(m.m_intervals, arena.resource())
     {
+    }
+
+    MultiInterval::MultiInterval(std::initializer_list<Interval> intervals)
+    {
+        for (const auto& interval : intervals)
+            addInterval(interval);
     }
 
     void MultiInterval::addInterval(const Interval &i)
     {
         for (auto iter=m_intervals.begin();iter!=m_intervals.end();iter++)
         {
-            auto unionWith = (*iter).unionWith(i);
-            auto interval = convertToInterval(unionWith);
-            if (interval)
+            Interval merged(0, 0);
+            if (iter->mergeWith(i, merged))
             {
                 m_intervals.erase(iter);
-                addInterval(*interval.get());
+                addInterval(merged);
                 return;
             }
         }
         m_intervals.insert(i);
     }
 
-	void MultiInterval::addInterval(const std::set<Interval>& i)
+	void MultiInterval::addInterval(const std::pmr::set<Interval>& i)
 	{
 		for (const auto& inter : i)
 		{
@@ -1375,16 +1298,16 @@ namespace RegularExpression
 		}
 	}
 
-    std::shared_ptr<Set> MultiInterval::intersectWith(const Interval &i) const
+    const Set* MultiInterval::intersectWith(const Interval &i, Arena& arena) const
     {
-        auto multi = std::make_shared<MultiInterval>();
+        auto multi = arena.make<MultiInterval>(arena);
         for (const auto& interval : m_intervals)
         {
-            auto intersect = interval.intersectWith(i);
+            auto intersect = interval.intersectWith(i, arena);
             if (intersect)
-                multi->addInterval(*intersect.get());
+                multi->addInterval(*intersect);
         }
-        auto interval = convertToInterval(multi);
+        auto interval = convertToInterval(multi, arena);
         if (interval)
             return interval;
         else if (multi->getIntervals().size())
@@ -1393,91 +1316,93 @@ namespace RegularExpression
             return nullptr;
     }
 
-    std::shared_ptr<Set> MultiInterval::unionWith(const Interval &i) const
+    const Set* MultiInterval::unionWith(const Interval &i, Arena& arena) const
     {
-        auto multi = std::make_shared<MultiInterval>(*this);
+        auto multi = arena.make<MultiInterval>(*this, arena);
         multi->addInterval(i);
-        auto interval = convertToInterval(multi);
+        auto interval = convertToInterval(multi, arena);
         if (interval)
             return interval;
         return multi;
     }
 
-    std::shared_ptr<Set> MultiInterval::intersectWith(std::shared_ptr<Set> i) const
+    const Set* MultiInterval::intersectWith(const Set* i, Arena& arena) const
     {
         if (i == EmptySet::get())
             return i;
         else if (i == WholeSet::get())
-            return clone();
+            return clone(arena);
 
-        auto res = std::make_shared<MultiInterval>();
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
+        auto multi = arena.make<MultiInterval>(arena);
+        const Set* res = multi;
+        if (auto *interval = dynamic_cast<const Interval*>(i))
         {
             for (const auto& part : m_intervals)
             {
-                auto intersect = interval->intersectWith(part);
+                auto intersect = interval->intersectWith(part, arena);
                 if (intersect)
-                    res->addInterval(*intersect.get());
+                    multi->addInterval(*intersect);
             }
         }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        else if (auto *multiI = dynamic_cast<const MultiInterval*>(i))
         {
             for (const auto& part1 : m_intervals)
             {
-                for (const auto& part2 : multi->m_intervals)
+                for (const auto& part2 : multiI->m_intervals)
                 {
-                    auto intersect = part1.intersectWith(part2);
+                    auto intersect = part1.intersectWith(part2, arena);
                     if (intersect)
-                        res->addInterval(*intersect.get());
+                        multi->addInterval(*intersect);
                 }
             }
         }
-        if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
         {
             for (const auto& inter : m_intervals)
             {
-                std::shared_ptr<Set> rest = std::make_shared<Interval>(inter);
+                const Set* rest = arena.make<Interval>(inter);
                 for (const auto& anti : multiAnti->getIntervals())
                 {
-                    rest = rest->substract(std::make_shared<Interval>(anti));
+                    rest = rest->substract(arena.make<Interval>(anti), arena);
                 }
-                res = std::static_pointer_cast<MultiInterval>(res->unionWith(rest));
+                res = res->unionWith(rest, arena);
             }
         }
 
-        auto set = convertToInterval(res);
+        auto set = convertToInterval(res, arena);
         if (set)
             return set;
-        else if (res->getIntervals().size())
+        auto *resMulti = dynamic_cast<const MultiInterval*>(res);
+        if (resMulti && resMulti->getIntervals().size())
             return res;
         else
             return EmptySet::get();
     }
 
-    std::shared_ptr<Set> MultiInterval::unionWith(std::shared_ptr<Set> i) const
+    const Set* MultiInterval::unionWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
-            return unionWith(*interval);
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        if (auto *interval = dynamic_cast<const Interval*>(i))
+            return unionWith(*interval, arena);
+        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
         {
-            auto res = std::make_shared<MultiInterval>(*this);
+            auto res = arena.make<MultiInterval>(*this, arena);
             for (const auto& part : multi->m_intervals)
                 res->addInterval(part);
-            auto set = convertToInterval(res);
+            auto set = convertToInterval(res, arena);
             if (set)
                 return set;
             else if (res->getIntervals().size())
                 return res;
         }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
         {
-            std::shared_ptr<Set> res = EmptySet::get();
+            const Set* res = EmptySet::get();
             for (const auto& antiInterval : multiAnti->getIntervals())
             {
-                auto temp = antiInterval.substract(std::make_shared<MultiInterval>(*this));
-                res = res->unionWith(temp);
+                auto temp = antiInterval.substract(arena.make<MultiInterval>(*this, arena), arena);
+                res = res->unionWith(temp, arena);
             }
-            return res->reverse();
+            return res->reverse(arena);
         }
         else if (i == WholeSet::get())
             return WholeSet::get();
@@ -1485,55 +1410,55 @@ namespace RegularExpression
         return EmptySet::get();
     }
 
-    std::shared_ptr<Set> MultiInterval::substract(std::shared_ptr<Set> i) const
+    const Set* MultiInterval::substract(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
+        if (auto *interval = dynamic_cast<const Interval*>(i))
         {
-            std::shared_ptr<Set> res = EmptySet::get();
+            const Set* res = EmptySet::get();
             for (const auto& inter : getIntervals())
             {
-                auto temp = inter.substract(*interval);
-                res = res->unionWith(temp);
+                auto temp = inter.substract(*interval, arena);
+                res = res->unionWith(temp, arena);
             }
             return res;
         }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
         {
-            std::shared_ptr<Set> res = EmptySet::get();
+            const Set* res = EmptySet::get();
             for (const auto& interval : multi->getIntervals())
             {
-                std::shared_ptr<Set> res2 = EmptySet::get();
+                const Set* res2 = EmptySet::get();
                 for (const auto& inter : getIntervals())
                 {
-                    auto temp = inter.substract(interval);
-                    res2 = res2->unionWith(temp);
+                    auto temp = inter.substract(interval, arena);
+                    res2 = res2->unionWith(temp, arena);
                 }
                 if (res != EmptySet::get())
-                    res = res->intersectWith(res2);
+                    res = res->intersectWith(res2, arena);
                 else
                     res = res2;
             }
             return res;
         }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
         {
-            std::shared_ptr<Set> res = EmptySet::get();
+            const Set* res = EmptySet::get();
             for (const auto& antiInterval : multiAnti->getIntervals())
             {
-                auto temp = intersectWith(antiInterval);
-                res = res->unionWith(temp);
+                const Set* temp = intersectWith(antiInterval, arena);
+                res = res->unionWith(temp, arena);
             }
             return res;
         }
         else if (i == WholeSet::get())
             return EmptySet::get();
 
-        return clone();
+        return clone(arena);
     }
 
-    std::shared_ptr<Set> MultiInterval::reverse() const
+    const Set* MultiInterval::reverse(Arena& arena) const
     {
-        auto anti = std::make_shared<MultiAntiInterval>();
+        auto anti = arena.make<MultiAntiInterval>(arena);
         for (const auto& interval : getIntervals())
         {
             anti->addInterval(interval);
@@ -1567,9 +1492,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<Set> MultiInterval::clone() const
+    const Set* MultiInterval::clone(Arena& arena) const
     {
-        return std::make_shared<MultiInterval>(*this);
+        return arena.make<MultiInterval>(*this, arena);
     }
 
     std::string MultiInterval::toCpp(const std::string & varName, bool inverse) const
@@ -1611,15 +1536,13 @@ namespace RegularExpression
         return str;
     }
 
-    MultiAntiInterval::MultiAntiInterval(){}
-
-    MultiAntiInterval::MultiAntiInterval(const MultiAntiInterval &m)
-        :m_intervals(m.m_intervals)
+    MultiAntiInterval::MultiAntiInterval(Arena& arena)
+        :m_intervals(arena.resource())
     {
     }
 
-    MultiAntiInterval::MultiAntiInterval(MultiAntiInterval &&m)
-        :m_intervals(std::move(m.m_intervals))
+    MultiAntiInterval::MultiAntiInterval(const MultiAntiInterval &m, Arena& arena)
+        :m_intervals(m.m_intervals, arena.resource())
     {
     }
 
@@ -1627,44 +1550,43 @@ namespace RegularExpression
     {
         for (auto iter = m_intervals.begin(); iter != m_intervals.end();iter++)
         {
-            auto unionWith = (*iter).unionWith(i);
-            auto i = convertToInterval(unionWith);
-            if (i)
+            Interval merged(0, 0);
+            if (iter->mergeWith(i, merged))
             {
                 m_intervals.erase(iter);
-                addInterval(*i.get());
+                addInterval(merged);
                 return;
             }
         }
         m_intervals.insert(i);
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::intersectWith(const Interval &i) const
+    const Set* MultiAntiInterval::intersectWith(const Interval &i, Arena& arena) const
     {
-        std::shared_ptr<Set> res = std::make_shared<Interval>(i);
+        const Set* res = arena.make<Interval>(i);
         for (const auto& antiInterval : m_intervals)
         {
-            res = res->substract(std::make_shared<Interval>(antiInterval));
+            res = res->substract(arena.make<Interval>(antiInterval), arena);
         }
         return res;
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::unionWith(const Interval &i) const
+    const Set* MultiAntiInterval::unionWith(const Interval &i, Arena& arena) const
     {
-        std::shared_ptr<Set> rest = EmptySet::get();
+        const Set* rest = EmptySet::get();
         for (const auto& antiInterval : m_intervals)
         {
-            auto res = antiInterval.substract(i);
-            rest = rest->unionWith(res);
+            auto res = antiInterval.substract(i, arena);
+            rest = rest->unionWith(res, arena);
         }
-        auto res = std::make_shared<MultiAntiInterval>();
-        auto *interval = dynamic_cast<const Interval*>(rest.get());
+        auto res = arena.make<MultiAntiInterval>(arena);
+        auto *interval = dynamic_cast<const Interval*>(rest);
         if (interval)
         {
             res->addInterval(*interval);
             return res;
         }
-        auto *multi = dynamic_cast<const MultiInterval*>(rest.get());
+        auto *multi = dynamic_cast<const MultiInterval*>(rest);
         if (multi)
         {
             for (const auto& interval : multi->getIntervals())
@@ -1676,27 +1598,27 @@ namespace RegularExpression
         return res;
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::intersectWith(std::shared_ptr<Set> i) const
+    const Set* MultiAntiInterval::intersectWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
+        if (auto *interval = dynamic_cast<const Interval*>(i))
         {
-            return intersectWith(*interval);
+            return intersectWith(*interval, arena);
         }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
         {
-            std::shared_ptr<Set> res = std::make_shared<MultiAntiInterval>(*this);
+            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
             for (const auto& interval : multi->getIntervals())
             {
-                res = res->intersectWith(std::make_shared<Interval>(interval));
+                res = res->intersectWith(arena.make<Interval>(interval), arena);
             }
             return res;
         }
-        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i))
         {
-            std::shared_ptr<Set> res = std::make_shared<MultiAntiInterval>(*this);
+            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
             for (const auto& interval : antiMulti->getIntervals())
             {
-                res = res->unionWith(std::make_shared<Interval>(interval));
+                res = res->unionWith(arena.make<Interval>(interval), arena);
             }
             return res;
         }
@@ -1706,69 +1628,69 @@ namespace RegularExpression
         return EmptySet::get(); // should never happen
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::unionWith(std::shared_ptr<Set> i) const
+    const Set* MultiAntiInterval::unionWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
+        if (auto *interval = dynamic_cast<const Interval*>(i))
         {
-            return unionWith(*interval);
+            return unionWith(*interval, arena);
         }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
         {
-            std::shared_ptr<Set> res = std::make_shared<MultiAntiInterval>(*this);
+            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
             for (const auto& interval : multi->getIntervals())
             {
-                res = res->unionWith(std::make_shared<Interval>(interval));
+                res = res->unionWith(arena.make<Interval>(interval), arena);
             }
             return res;
         }
-        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i))
         {
-            std::shared_ptr<Set> res = std::make_shared<MultiAntiInterval>(*this);
+            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
             for (const auto& interval : antiMulti->getIntervals())
             {
-                res = res->intersectWith(std::make_shared<Interval>(interval));
+                res = res->intersectWith(arena.make<Interval>(interval), arena);
             }
             return res;
         }
         else if (i == WholeSet::get())
             return WholeSet::get();
 
-        return clone();
+        return clone(arena);
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::substract(std::shared_ptr<Set> i) const
+    const Set* MultiAntiInterval::substract(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i.get()))
+        if (auto *interval = dynamic_cast<const Interval*>(i))
         {
-            std::shared_ptr<Set> res = i;
+            const Set* res = i;
             for (const auto& inter : getIntervals())
             {
-                res = res->unionWith(std::make_shared<Interval>(inter));
+                res = res->unionWith(arena.make<Interval>(inter), arena);
             }
-            return res->reverse();
+            return res->reverse(arena);
         }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i.get()))
+        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
         {
-            std::shared_ptr<Set> res = i;
+            const Set* res = i;
             for (const auto& inter : getIntervals())
             {
-                res = res->unionWith(std::make_shared<Interval>(inter));
+                res = res->unionWith(arena.make<Interval>(inter), arena);
             }
-            return res->reverse();
+            return res->reverse(arena);
         }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i.get()))
+        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
         {
-            return multiAnti->reverse()->substract(this->reverse());
+            return multiAnti->reverse(arena)->substract(this->reverse(arena), arena);
         }
         else if (i == WholeSet::get())
             return EmptySet::get();
 
-        return clone();
+        return clone(arena);
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::reverse() const
+    const Set* MultiAntiInterval::reverse(Arena& arena) const
     {
-        auto multi = std::make_shared<MultiInterval>();
+        auto multi = arena.make<MultiInterval>(arena);
         for (const auto& interval : getIntervals())
         {
             multi->addInterval(interval);
@@ -1797,9 +1719,9 @@ namespace RegularExpression
         return false;
     }
 
-    std::shared_ptr<Set> MultiAntiInterval::clone() const
+    const Set* MultiAntiInterval::clone(Arena& arena) const
     {
-        return std::make_shared<MultiAntiInterval>(*this);
+        return arena.make<MultiAntiInterval>(*this, arena);
     }
 
     std::string MultiAntiInterval::toCpp(const std::string & varName, bool inverse) const
@@ -1846,9 +1768,10 @@ namespace RegularExpression
         std::vector<std::pair<PositionSet, PositionSet>>    result;     // pair of (position set, expression)
 
         const PositionSet& set2break;
+        Arena& arena;
     public:
-        PositionSetBreaker(const PositionSet& set)
-            :set2break(set)
+        PositionSetBreaker(const PositionSet& set, Arena& arena_)
+            :set2break(set), arena(arena_)
         {}
         std::vector<std::pair<PositionSet, PositionSet>> run()
         {
@@ -1861,8 +1784,8 @@ namespace RegularExpression
                 searchIntersect(pos, pos, set2break.begin());
             }
             // optimize the last result element (remove a condition if possible)
-            std::shared_ptr<Set> lastSet;
-            std::shared_ptr<Set> firstSets = EmptySet::get();
+            const Set* lastSet = nullptr;
+            const Set* firstSets = EmptySet::get();
             int cpt = 0;
             for (auto iter = result.rbegin()
                 ; iter != result.rend()
@@ -1870,15 +1793,15 @@ namespace RegularExpression
             {
                 if (cpt)
                 {
-                    firstSets = firstSets->unionWith((*iter).second.intersectAll());
+                    firstSets = firstSets->unionWith((*iter).second.intersectAll(arena), arena);
                 }
                 else
                 {
-                    lastSet = (*iter).second.intersectAll();
+                    lastSet = (*iter).second.intersectAll(arena);
                 }
                 cpt++;
             }
-            if (lastSet && *lastSet->reverse() == *firstSets)
+            if (lastSet && *lastSet->reverse(arena) == *firstSets)
             {
                 // transform the last element in an "else"
                 auto& last = *result.rbegin();
@@ -1892,18 +1815,18 @@ namespace RegularExpression
         {
             while (next!=set2break.end() && (toIgnore==*next || (*next)->getValuesSet()==EmptySet::get()))
                 next++;
-            auto intersectSet = set.intersectAll();
+            auto intersectSet = set.intersectAll(arena);
             auto iter2 = next;
             while (iter2 != set2break.end())
             {
                 auto pos = *iter2;
                 iter2++;
                 const auto set_and_pos = set.with(pos);
-                auto intersectTotal = intersectSet->intersectWith(pos->getValuesSet());
+                auto intersectTotal = intersectSet->intersectWith(pos->getValuesSet(), arena);
                 if (intersectTotal == EmptySet::get())
                     continue;
-                auto set_isIn_pos = (*intersectSet == *intersectTotal.get());
-                auto pos_isIn_set = (*pos->getValuesSet() == *intersectTotal.get());
+                auto set_isIn_pos = (*intersectSet == *intersectTotal);
+                auto pos_isIn_set = (*pos->getValuesSet() == *intersectTotal);
 
                 // 1 - treat the intersection part
                 searchIntersect(set_and_pos, pos_isIn_set?pos: (set_isIn_pos?expr: set_and_pos), iter2);
@@ -1912,12 +1835,12 @@ namespace RegularExpression
                 if (set_isIn_pos)
                 {
                     if (!pos_isIn_set)
-                        searchIntersect(set_and_pos.removeEachIn(intersectTotal), pos, iter2);
+                        searchIntersect(set_and_pos.removeEachIn(intersectTotal, arena), pos, iter2);
                     return;
                 }
                 else if (!pos_isIn_set)
                 {
-                    searchIntersect(set_and_pos.removeEachIn(intersectTotal), pos, iter2);
+                    searchIntersect(set_and_pos.removeEachIn(intersectTotal, arena), pos, iter2);
                 }
                 searchIntersect(set_and_pos, pos, iter2);
                 return;
@@ -1928,16 +1851,16 @@ namespace RegularExpression
                 if (set == existingSet)
                     return;
             }
-            if (expr.hasOnlySingleChar())
+            if (expr.hasOnlySingleChar(arena))
                 result.insert(result.cbegin(), std::move(std::pair<PositionSet, PositionSet>(set, expr)));
             else
                 result.emplace_back(set, expr);
         }
     };
 
-    std::vector<std::pair<PositionSet, PositionSet>> PositionSet::BreakByPositionSet()
+    std::vector<std::pair<PositionSet, PositionSet>> PositionSet::BreakByPositionSet(Arena& arena)
     {
-        PositionSetBreaker  breaker(*this);
+        PositionSetBreaker  breaker(*this, arena);
         return breaker.run();
     }
 
@@ -1977,13 +1900,13 @@ namespace RegularExpression
         return debug;
     }
 
-    std::shared_ptr<Set> PositionSet::intersectAll() const
+    const Set* PositionSet::intersectAll(Arena& arena) const
     {
-        std::shared_ptr<Set> set;
+        const Set* set = nullptr;
         for (auto *val : *this)
         {
             if (set)
-                set = set->intersectWith(val->getValuesSet());
+                set = set->intersectWith(val->getValuesSet(), arena);
             else
                 set = val->getValuesSet();
         }
@@ -1992,12 +1915,12 @@ namespace RegularExpression
         return EmptySet::get();
     }
 
-    PositionSet PositionSet::removeEachIn(std::shared_ptr<Set> set) const
+    PositionSet PositionSet::removeEachIn(const Set* set, Arena& arena) const
     {
         PositionSet ret;
         for (auto *val : *this)
         {
-            if (val->getValuesSet()->substract(set) == EmptySet::get())
+            if (val->getValuesSet()->substract(set, arena) == EmptySet::get())
                 continue;
             ret.insert(val);
         }
@@ -2020,18 +1943,18 @@ namespace RegularExpression
 
     PositionSet & PositionSet::operator=(PositionSet&& set)
     {
-        *(std::set<CharValueNode*>*)this = std::move(set);
+        *(std::pmr::set<CharValueNode*>*)this = std::move(set);
         return *this;
     }
 
-    bool PositionSet::hasOnlySingleChar() const
+    bool PositionSet::hasOnlySingleChar(Arena& arena) const
     {
-        auto set = intersectAll();
-        if (auto interval = std::dynamic_pointer_cast<Interval>(set))
+        auto set = intersectAll(arena);
+        if (auto interval = dynamic_cast<const Interval*>(set))
         {
             return interval->getMin() == interval->getMax();
         }
-        if (auto multiInterval = std::dynamic_pointer_cast<MultiInterval>(set))
+        if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
         {
             if (multiInterval->getIntervals().size() != 1)
                 return false;
@@ -2041,7 +1964,8 @@ namespace RegularExpression
         return false;
     }
 
-    CharValueNode::CharValueNode()
+    CharValueNode::CharValueNode(Arena& arena)
+        :BaseLexerTreeNode(arena)
     {
         id = nextId;
         nextId++;

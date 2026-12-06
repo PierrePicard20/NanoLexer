@@ -103,10 +103,10 @@ namespace NanoLexer
 		return this;
 	}
 
-	std::shared_ptr<RegularExpression::BaseLexerTreeNode> LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg)
+	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg)
 	{
 		// a macro reference resolves to a macro of this generator only
-		MacroLookup macros = [this](const std::string& name, std::shared_ptr<RegularExpression::BaseLexerTreeNode>& tree)
+		MacroLookup macros = [this](const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)
 		{
 			auto macro = getMacro(name);
 			if (!macro)
@@ -114,17 +114,15 @@ namespace NanoLexer
 			tree = macro->tree;
 			return true;
 		};
-		auto tree = parseString(expr.c_str(), postfixMsg, macros);
-		if (getParsingErrorMessages().size())
-		{
-			addErrorMessages(getParsingErrorMessages());
-		}
+		ParseContext context(*arena, macros, postfixMsg);
+		auto tree = parseString(expr.c_str(), context);
+		addErrorMessages(context.errorMessages);
 		return tree;
 	}
 
 	// class NanoLexer
 	LexerGenerator::LexerGenerator(const std::string& name, bool throwEarly_)
-		:lexemeCount{ 0 }, hasDefaultOnMatch{ false }, hasOnEofCode{ false }, hasOnUnknownCode{ false }, unknownRecovery{ UnknownRecovery::SkipAttempt }, currentContext{ mainContextName , {} }, lexerName{ name }, throwEarly{ throwEarly_ }
+		:arena{ std::make_unique<RegularExpression::Arena>() }, lexemeCount{ 0 }, hasDefaultOnMatch{ false }, hasOnEofCode{ false }, hasOnUnknownCode{ false }, unknownRecovery{ UnknownRecovery::SkipAttempt }, currentContext{ mainContextName , {} }, lexerName{ name }, throwEarly{ throwEarly_ }
 	{
 		variables.emplace_back("$(LexerName)", name);
 		lexemeId = 1;
@@ -317,13 +315,13 @@ namespace NanoLexer
 		std::string source;
 		std::string declarations;
 		std::ostringstream lexNames, nameCases, exprCases, onMatch;
-		std::map<std::string, std::shared_ptr<RegularExpression::LexerContext>> contexts;
+		std::map<std::string, std::unique_ptr<RegularExpression::LexerContext>> contexts;
 
 		debugString = "";
 		lexemeCount = 0;
 		for (auto& context : contextsData)
 		{
-			std::vector<std::shared_ptr<RegularExpression::BaseLexerTreeNode>>  expRegTrees;
+			std::vector<RegularExpression::BaseLexerTreeNode*>  expRegTrees;
 			std::set<int> popIds;
 			auto& expressions = std::get<1>(context);
 			auto& contextName = std::get<0>(context);
@@ -375,14 +373,14 @@ namespace NanoLexer
 					exprCases << "case Lexeme::" << expr.first << "_: return \"" << normalizeExpression(iter->second) << "\";";
 				}
 				auto tree = expr.second.tree;
-				auto concatNode = std::dynamic_pointer_cast<RegularExpression::ConcatNode>(tree);
+				auto concatNode = dynamic_cast<RegularExpression::ConcatNode*>(tree);
 				if (!concatNode)
 				{
-					concatNode = std::make_shared<RegularExpression::ConcatNode>();
+					concatNode = arena->make<RegularExpression::ConcatNode>(*arena);
 					concatNode->addChild(tree);
 				}
-				concatNode->addChild(std::make_unique<RegularExpression::EndNode>(id));
-				expRegTrees.push_back(std::move(concatNode));
+				concatNode->addChild(arena->make<RegularExpression::EndNode>(*arena, id));
+				expRegTrees.push_back(concatNode);
 				id++;
 			}
 			if (!isMainContext && expressions.empty())
@@ -390,10 +388,10 @@ namespace NanoLexer
 			// a pushed context returns to its caller only through a pop rule: without one, it can only fail
 			else if (!isMainContext && popIds.empty())
 				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
-			auto pair = contexts.emplace(contextName, std::make_shared<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds));
+			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, *arena));
 			assert(pair.second);
-			auto context = pair.first->second;
-			context->setExpRegList(std::move(expRegTrees));
+			auto* context = pair.first->second.get();
+			context->setExpRegList(expRegTrees);
 			context->ComputeLexer();
 
 			lexemeCount += context->getLexemeCount();
@@ -436,7 +434,7 @@ namespace NanoLexer
 			auto& currentContextName = std::get<0>(context);
 			auto iter = contexts.find(currentContextName);
 			assert(iter != contexts.end());
-			auto currentContext = iter->second;
+			auto* currentContext = iter->second.get();
 
 			auto& expressions = std::get<1>(context);
 			id2OnMatchCode.clear();
