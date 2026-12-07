@@ -1,0 +1,55 @@
+# Rules cannot match characters beyond U+00FF
+
+Status: needs-triage
+Category: enhancement
+
+## Problem
+
+The generated lexer already runs on wide strings: it is a template over any `std::basic_string`, reads characters with `Traits::to_int_type`, and `tests/LexerStateTestCase.cpp` lexes a `std::wstring` holding `中` (U+4E2D). But the generator only knows 8-bit characters, so no rule can name a character above U+00FF:
+
+- `CHARSET_TYPE` is `unsigned char` (`NanoLexer/LexerTreeNode.h:48`): `Interval`, `MultiInterval` and `MultiAntiInterval` hold bounds in 0-255.
+- `\x` takes exactly two hex digits (`NanoLexer/NanoLexer.y:212`); there is no `\u` / `\x{...}` escape.
+- The expression is parsed as a `const char*` (`parseString` in `NanoLexer/shared.h`) and each byte is one character: `é` written in UTF-8 in a rule is the two characters `\xC3\xA9`, which matches the UTF-8 bytes in a `std::string` lexer but never `é` in a `std::u32string` lexer.
+- The predefined classes (`\w`, `\d`, `\s`, `[:alpha:]`, ...) are ASCII-only (`LexerTreeNode.cpp`, `getWordSet()` and following).
+- `char2stringExpr(unsigned char)` (`LexerTreeNode.cpp:37`) emits the character literals of the generated code: it cannot print a value above 255.
+
+Today a character above U+00FF can only be matched by a negated set or by the `default` branch of a state, as `[^*]` does in the `Comment` context. A rule such as "an identifier is a Unicode letter followed by letters or digits" cannot be written.
+
+Why it is worth doing: the generated lexer is a directly-coded DFA whose transitions test intervals (`c>=min&&c<=max`), so its size depends on the number of intervals, not on the size of the alphabet. Unlike a table-driven lexer (Flex: 256-column tables, Unicode only as UTF-8 byte automata), it can work on code points directly. Only the generator side is missing.
+
+## Expected behavior
+
+1. Characters are code points: `CHARSET_TYPE` becomes `char32_t` (range 0-0x10FFFF), through the set algebra, the parser's `character` value and `char2stringExpr`.
+2. New escape for a code point, e.g. `\u{4E2D}` or `\x{4E2D}` (1 to 6 hex digits, at most 10FFFF; a larger value is a parse error). `\xHH` keeps its meaning.
+3. Non-ASCII characters in an expression are read as UTF-8 and give one code point each: `é` in a rule is U+00E9. Invalid UTF-8 in an expression is a parse error.
+4. The complement of a set (`[^...]`, `\W`, `\D`, `\S`, `.` if it means "any but newline") is taken over 0-0x10FFFF.
+5. Generated code: a code point above 126 is emitted as a numeric literal (as today for non-printable characters), so it compares correctly with `int c`.
+6. A lexer over `std::u32string` matches `\u{4E2D}`, `[\u{4E00}-\u{9FFF}]+` and `é` as single characters; a test covers it.
+7. Lexers that use only 8-bit characters are unchanged: every existing debug string and generated lexer of the tests stays the same. **Except** the complements of item 4, whose upper bound changes from 255 to 0x10FFFF in debug strings; update those expected strings.
+
+Out of scope for this issue (follow-ups):
+
+- Unicode property classes (`\p{L}`, `\p{Nd}`, ...), generated from the Unicode tables as interval lists.
+- Making `\w`, `[:alpha:]`, ... Unicode-aware (keep them ASCII; see the open questions).
+- Decoding UTF-8 or UTF-16 input in the generated lexer (today one code unit = one character).
+- Emitting large sets as a binary search or range table instead of a chain of comparisons.
+
+## Notes
+
+- With `std::wstring` on Windows, `wchar_t` is 16 bits: characters above U+FFFF arrive as two surrogate code units, and a rule on `\u{1F600}` will never match. Document that `std::u32string` is the type for full Unicode until input decoding exists.
+- For a `std::string` lexer, `Traits::to_int_type` gives 0-255: a rule on a code point above 255 simply never matches there. Decide whether the generator should warn; it does not know the instantiation type.
+- Related: [generator-errors 06](../../generator-errors/issues/06-negated-class-in-character-set-crashes.md) proposes the complement of a negated class "over 0-255". With this issue, the complement range must be the same constant everywhere (a single `MAX_CHAR`).
+- The `inverse` path of `toCpp` is wrong but dead code: with `inverse`, `Interval::toCpp` emits `c<=min||c>=max` (should be `c<min||c>max`), and `MultiInterval::toCpp` both wraps the list in `!(...)` and inverts each interval, joined by `||` (a double negation). The only call from outside the sets, `LexerBuilder.cpp:395`, passes `false`, and the recursive calls pass the same value along, so `inverse` is always `false` and the generated code is correct. Fixed separately in [generator-errors 07](../../generator-errors/issues/07-inverse-set-condition-is-wrong.md), which keeps the parameter.
+- Performance: the set algebra and `BreakByPositionSet` work on intervals, so widening the range should not grow the DFA; check the build time of `testgen` (CppLexer) before and after.
+
+## Comments
+
+> *This was generated by AI during triage.*
+
+Created on 2026-12-06 at the maintainer's request, after comparing NanoLexer with Lex for Unicode input.
+
+**Open questions for the maintainer:**
+
+- Escape syntax: `\u{...}` (ECMAScript/Rust style), `\x{...}` (Perl/PCRE style), or both?
+- Should `\w`, `\d`, `\s` and the POSIX classes stay ASCII (recommended: predictable, as in most C++ tools), or become Unicode-aware once `\p{...}` exists?
+- Should UTF-8 input decoding in the generated lexer be the next issue, or is `std::u32string` enough for now?
