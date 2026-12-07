@@ -1232,10 +1232,10 @@ namespace RegularExpression
         }
         else
         {
-            str = varName + (inverse ? "<=" : ">=");
+            str = varName + (inverse ? "<" : ">=");
             str += char2stringExpr(getMin());
             str += inverse ? "||" : "&&";
-            str += varName + (inverse ? ">=" : "<=");
+            str += varName + (inverse ? ">" : "<=");
             str += char2stringExpr(getMax());
         }
         return str;
@@ -1501,6 +1501,7 @@ namespace RegularExpression
     {
         int cpt = 0;
         std::string str;
+        // the intervals are positive conditions: the list is negated to test that the character is not in the set
         if (inverse)
             str += "!(";
         for (const auto& interval : getIntervals())
@@ -1508,7 +1509,7 @@ namespace RegularExpression
             if (cpt)
                 str += "||";
             str += "(";
-            str += interval.toCpp(varName, inverse);
+            str += interval.toCpp(varName, false);
             str += ")";
             cpt++;
         }
@@ -1728,6 +1729,7 @@ namespace RegularExpression
     {
         int cpt = 0;
         std::string str;
+        // the intervals are positive conditions: the list is negated to test that the character is in the set (not in an excluded interval)
         if (!inverse)
             str += "!(";
         for (const auto& interval : getIntervals())
@@ -1735,7 +1737,7 @@ namespace RegularExpression
             if (cpt)
                 str += "||";
             str += "(";
-            str += interval.toCpp(varName, inverse);
+            str += interval.toCpp(varName, false);
             str += ")";
             cpt++;
         }

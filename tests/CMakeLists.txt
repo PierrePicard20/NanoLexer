@@ -21,6 +21,7 @@ set (SRCS
 	LexerStateTestCase.cpp
 	GeneratorIsolationTestCase.cpp
 	ArenaLeakTestCase.cpp
+	SetToCppTestCase.cpp
 	)
 
 set (HEADERS
