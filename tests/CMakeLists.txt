@@ -64,6 +64,7 @@ set (NL_LEXERS
 	NlFallthroughPush
 	NlMainFallthroughPush
 	NlNames
+	NlBackToStart
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

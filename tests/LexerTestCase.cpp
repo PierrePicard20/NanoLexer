@@ -22,7 +22,7 @@ TEST_F(LexerFixture, Lexer02) {
 
     auto expected =
 R"regexp(s0:['0'-'9']->s1;
-s1:128->accept 2;'$'->accept 1;['0'-'9']->s1;
+s1:'$'->accept 1;128->accept 2;['0'-'9']->s1;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -33,8 +33,8 @@ TEST_F(LexerFixture, Lexer03) {
 
     auto expected =
 R"regexp(s0:['0'-'9']->s1;
-s1:'$'->accept 1;'5'->s3;['0'-'9']->s1;
-s3:'$'->accept 1;'5'->s3;['0'-'9']->s1;else->accept 2;
+s1:'$'->accept 1;'5'->s2;['0'-'9']->s1;
+s2:'$'->accept 1;'5'->s2;['0'-'9']->s1;else->accept 2;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -44,12 +44,12 @@ TEST_F(LexerFixture, Lexer04) {
     auto debugStr{ generateDebugStr(exprRegs) };
 
     auto expected =
-R"regexp(s0:'c'->s1;'a'->s2;['a'-'z']->s3;
-s1:'d'->s4;['a'-'z']->s3;else->accept 3;
-s2:'b'->s5;['a'-'z']->s3;else->accept 3;
-s3:['a'-'z']->s3;else->accept 3;
-s4:['a'-'z']->s3;else->accept 2;
-s5:['a'-'z']->s3;else->accept 1;
+R"regexp(s0:'a'->s1;'c'->s3;['a'-'z']->s2;
+s1:'b'->s4;['a'-'z']->s2;else->accept 3;
+s2:['a'-'z']->s2;else->accept 3;
+s3:'d'->s5;['a'-'z']->s2;else->accept 3;
+s4:['a'-'z']->s2;else->accept 1;
+s5:['a'-'z']->s2;else->accept 2;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -59,26 +59,26 @@ TEST_F(LexerFixture, Lexer05) {
     auto debugStr{ generateDebugStr(exprRegs) };
 
     auto expected =
-R"regexp(s0:'u'->s1;'f'->s2;'w'->s3;'c'->s4;['a'-'z']->s5;
-s1:'s'->s6;['a'-'z']->s5;else->accept 5;
-s2:'o'->s7;['a'-'z']->s5;else->accept 5;
-s3:'h'->s8;['a'-'z']->s5;else->accept 5;
-s4:'l'->s9;['a'-'z']->s5;else->accept 5;
-s5:['a'-'z']->s5;else->accept 5;
-s6:'i'->s10;['a'-'z']->s5;else->accept 5;
-s7:'r'->s11;['a'-'z']->s5;else->accept 5;
-s8:'i'->s12;['a'-'z']->s5;else->accept 5;
-s9:'a'->s13;['a'-'z']->s5;else->accept 5;
-s10:'n'->s14;['a'-'z']->s5;else->accept 5;
-s11:['a'-'z']->s5;else->accept 3;
-s12:'l'->s15;['a'-'z']->s5;else->accept 5;
-s13:'s'->s16;['a'-'z']->s5;else->accept 5;
-s14:'g'->s17;['a'-'z']->s5;else->accept 5;
-s15:'e'->s18;['a'-'z']->s5;else->accept 5;
-s16:'s'->s19;['a'-'z']->s5;else->accept 5;
-s17:['a'-'z']->s5;else->accept 4;
-s18:['a'-'z']->s5;else->accept 2;
-s19:['a'-'z']->s5;else->accept 1;
+R"regexp(s0:'c'->s2;'f'->s3;'u'->s4;'w'->s5;['a'-'z']->s1;
+s1:['a'-'z']->s1;else->accept 5;
+s2:'l'->s6;['a'-'z']->s1;else->accept 5;
+s3:'o'->s7;['a'-'z']->s1;else->accept 5;
+s4:'s'->s8;['a'-'z']->s1;else->accept 5;
+s5:'h'->s9;['a'-'z']->s1;else->accept 5;
+s6:'a'->s10;['a'-'z']->s1;else->accept 5;
+s7:'r'->s11;['a'-'z']->s1;else->accept 5;
+s8:'i'->s12;['a'-'z']->s1;else->accept 5;
+s9:'i'->s13;['a'-'z']->s1;else->accept 5;
+s10:'s'->s14;['a'-'z']->s1;else->accept 5;
+s11:['a'-'z']->s1;else->accept 3;
+s12:'n'->s15;['a'-'z']->s1;else->accept 5;
+s13:'l'->s16;['a'-'z']->s1;else->accept 5;
+s14:'s'->s17;['a'-'z']->s1;else->accept 5;
+s15:'g'->s18;['a'-'z']->s1;else->accept 5;
+s16:'e'->s19;['a'-'z']->s1;else->accept 5;
+s17:['a'-'z']->s1;else->accept 1;
+s18:['a'-'z']->s1;else->accept 4;
+s19:['a'-'z']->s1;else->accept 2;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -89,9 +89,9 @@ TEST_F(LexerFixture, Lexer06) {
     auto debugStr{ generateDebugStrMultiContext(exprRegs, pop) };
 
     auto expected =
-R"regexp(s0:'*'->s1;else->s2;
-s1:'/'->pop;else->s0;
-s2:}'*'{->s2;else->s0;
+R"regexp(s0:'*'->s2;else->s1;
+s1:}'*'{->s1;else->s0;
+s2:'/'->pop;else->s0;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -102,7 +102,7 @@ TEST_F(LexerFixture, Lexer07) {
 
     auto expected =
 R"regexp(s0:'a'->s1;
-s1:'c'->accept 2;'b'->accept 1;
+s1:'b'->accept 1;'c'->accept 2;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -113,11 +113,11 @@ TEST_F(LexerFixture, Lexer08) {
 
     auto expected =
 R"regexp(s0:'a'->s1;
-s1:'c'->s2;'b'->s3;
-s2:'a'->s4;else->accept 2;
-s3:'a'->s5;else->accept 1;
-s4:'c'->s2;
-s5:'b'->s3;
+s1:'b'->s2;'c'->s3;
+s2:'a'->s4;else->accept 1;
+s3:'a'->s5;else->accept 2;
+s4:'b'->s2;
+s5:'c'->s3;
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
@@ -206,10 +206,10 @@ TEST(LexerDebugString, PushingRulesPrintTheirPushedContext) {
     generator.generateLexer();
 
     auto expected =
-R"regexp(s0:'['->push Tag accept 2;'<'->s2;
-s2:'<'->s2;else->push Tag accept 1;
-s0:'*'->push Name;'>'->pop;'@'->s3;
-s3:'@'->s3;else->push Name;
+R"regexp(s0:'<'->s1;'['->push Tag accept 2;
+s1:'<'->s1;else->push Tag accept 1;
+s0:'*'->push Name;'>'->pop;'@'->s1;
+s1:'@'->s1;else->push Name;
 s0:';'->pop;
 )regexp";
     ASSERT_EQ(generator.getDebugString(), expected);
@@ -227,7 +227,96 @@ TEST(LexerDebugString, PlainRulesOfPushedContextPrintStartState) {
 
     auto expected =
 R"regexp(s0:'x'->push C accept 1;
-s0:'b'->pop;'a'->s0;
+s0:'a'->s0;'b'->pop;
 )regexp";
     ASSERT_EQ(generator.getDebugString(), expected);
+}
+
+// Each context's DFA is minimal: equivalent rules give the same states, whatever the leaves they are made of.
+TEST_F(LexerFixture, MinimalDfaWithCycle) {
+    auto expected =
+R"regexp(s0:'a'->s1;
+s1:'x'->s1;else->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "ax*" }));
+    ASSERT_EQ(expected, generateDebugStr({ "a(xx)*x?" }));
+}
+
+TEST_F(LexerFixture, MinimalDfaMergesStatesFromDifferentLeaves) {
+    auto expected =
+R"regexp(s0:{'a','c'}->s1;
+s1:'b'->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "(a|c)b" }));
+    ASSERT_EQ(expected, generateDebugStr({ "(ab)|(cb)" }));
+}
+
+TEST_F(LexerFixture, MinimalDfaWithNegatedSet) {
+    auto expected =
+R"regexp(s0:}'a'{->s1;
+s1:'x'->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "([^a]x)|(bx)" }));
+}
+
+// s1 and s2 have the same transitions but accept different lexemes: they are not merged.
+TEST_F(LexerFixture, MinimalDfaKeepsStatesAcceptingDifferentLexemes) {
+    auto expected =
+R"regexp(s0:'a'->s1;'b'->s2;
+s1:'c'->accept 3;else->accept 1;
+s2:'c'->accept 3;else->accept 2;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "a", "b", "(a|b)c" }));
+}
+
+// A state equivalent to the initial state is the initial state.
+TEST_F(LexerFixture, MinimalDfaGoesBackToInitialState) {
+    auto expected =
+R"regexp(s0:'a'->s1;'d'->accept 1;
+s1:'b'->s2;
+s2:'c'->s0;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "(abc)*d" }));
+}
+
+// Each context is minimized on its own: the same rules give the same states in each context.
+TEST(LexerDebugString, MinimalDfaOfEachContext) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression("(ab)|(cb)");
+    generator.addExpression("x")->setPushContext("C");
+    generator.newContext("C");
+    generator.addExpression("(ab)|(cb)");
+    generator.addExpression("@")->setPushContext("D");
+    generator.addExpression(";")->setPopAction();
+    generator.newContext("D");
+    generator.addExpression("(a|c)b");
+    generator.addExpression(";")->setPopAction();
+    generator.generateLexer();
+
+    auto expected =
+R"regexp(s0:{'a','c'}->s1;'x'->push C accept 2;
+s1:'b'->accept 1;
+s0:';'->pop;'@'->push D;{'a','c'}->s1;
+s1:'b'->s0;
+s0:';'->pop;{'a','c'}->s1;
+s1:'b'->s0;
+)regexp";
+    ASSERT_EQ(expected, generator.getDebugString());
+}
+
+// The numbering of the states depends only on the rules, not on the memory or the ids of the tree nodes.
+TEST(LexerDebugString, DebugStringIsDeterministic) {
+    auto debugString = []() {
+        NanoLexer::LexerGenerator generator("test");
+        generator.addExpression("(while)|(for)|(if)");
+        generator.addExpression("[a-z_][a-z_0-9]*");
+        generator.addExpression(R"([0-9]+(\.[0-9]+)?)");
+        generator.addExpression("(a(xx)*x?)|(b[^a]c)");
+        generator.addExpression("[ ]+");
+        generator.generateLexer();
+        return generator.getDebugString();
+    };
+    auto first = debugString();
+    ASSERT_FALSE(first.empty());
+    ASSERT_EQ(first, debugString());
 }

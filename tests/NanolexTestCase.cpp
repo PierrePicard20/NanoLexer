@@ -13,6 +13,7 @@
 #include <NlFallthroughPushLexer.h>
 #include <NlMainFallthroughPushLexer.h>
 #include <NlNamesLexer.h>
+#include <NlBackToStartLexer.h>
 #include "checkLexemes.h"
 #include <chrono>
 #include <cstdlib>
@@ -320,4 +321,14 @@ TEST(NanolexTest, RulesAreNamedByNameCommandOrByLettersOnlyPattern) {
     ASSERT_STREQ("loop", lexer.getLexemeName(Lexer::Lexeme::loop_));
     ASSERT_STREQ("while", lexer.getLexemeExpression(Lexer::Lexeme::loop_));
     ASSERT_STREQ("comment", lexer.getLexemeName(Lexer::Lexeme::comment_));
+}
+
+// NlBackToStart.nl: in the middle of a match, "abc" leads back to the initial state of the main context and "xy" to the
+// initial state of Inner.
+TEST(NanolexTest, TransitionsBackToInitialState) {
+    using Lexer = NlBackToStartLexer<std::string>;
+    using L = Lexer::Lexeme;
+    std::vector<Token<L>> expectedLexemes = { {L::_lexeme_1_, "abcabcd"}, {L::_lexeme_3_, "abc "}, {L::_lexeme_2_, "<xyzxy>"},
+        {L::_lexeme_2_, "abc<>"}, {L::_lexeme_1_, "d"} };
+    checkLexemes<Lexer, L>("abcabcdabc <xyzxy>abc<>d", expectedLexemes);
 }

@@ -1764,108 +1764,6 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class PositionSet
 
-    class PositionSetBreaker
-    {
-        CharValueNode*    toIgnore;   // current value
-        std::vector<std::pair<PositionSet, PositionSet>>    result;     // pair of (position set, expression)
-
-        const PositionSet& set2break;
-        Arena& arena;
-    public:
-        PositionSetBreaker(const PositionSet& set, Arena& arena_)
-            :set2break(set), arena(arena_)
-        {}
-        std::vector<std::pair<PositionSet, PositionSet>> run()
-        {
-            result.clear();
-            for (auto *pos : set2break)
-            {
-                if (pos->getValuesSet() == EmptySet::get())
-                    continue;
-                toIgnore = pos;
-                searchIntersect(pos, pos, set2break.begin());
-            }
-            // optimize the last result element (remove a condition if possible)
-            const Set* lastSet = nullptr;
-            const Set* firstSets = EmptySet::get();
-            int cpt = 0;
-            for (auto iter = result.rbegin()
-                ; iter != result.rend()
-                ; iter++)
-            {
-                if (cpt)
-                {
-                    firstSets = firstSets->unionWith((*iter).second.intersectAll(arena), arena);
-                }
-                else
-                {
-                    lastSet = (*iter).second.intersectAll(arena);
-                }
-                cpt++;
-            }
-            if (lastSet && *lastSet->reverse(arena) == *firstSets)
-            {
-                // transform the last element in an "else"
-                auto& last = *result.rbegin();
-                last.second.clear();
-            }
-            return result;
-        }
-
-    private:
-        void searchIntersect( const PositionSet& set, const PositionSet& expr, PositionSet::iterator next )
-        {
-            while (next!=set2break.end() && (toIgnore==*next || (*next)->getValuesSet()==EmptySet::get()))
-                next++;
-            auto intersectSet = set.intersectAll(arena);
-            auto iter2 = next;
-            while (iter2 != set2break.end())
-            {
-                auto pos = *iter2;
-                iter2++;
-                const auto set_and_pos = set.with(pos);
-                auto intersectTotal = intersectSet->intersectWith(pos->getValuesSet(), arena);
-                if (intersectTotal == EmptySet::get())
-                    continue;
-                auto set_isIn_pos = (*intersectSet == *intersectTotal);
-                auto pos_isIn_set = (*pos->getValuesSet() == *intersectTotal);
-
-                // 1 - treat the intersection part
-                searchIntersect(set_and_pos, pos_isIn_set?pos: (set_isIn_pos?expr: set_and_pos), iter2);
-
-                // 2 - treat the parts of the 2 sets that are not common
-                if (set_isIn_pos)
-                {
-                    if (!pos_isIn_set)
-                        searchIntersect(set_and_pos.removeEachIn(intersectTotal, arena), pos, iter2);
-                    return;
-                }
-                else if (!pos_isIn_set)
-                {
-                    searchIntersect(set_and_pos.removeEachIn(intersectTotal, arena), pos, iter2);
-                }
-                searchIntersect(set_and_pos, pos, iter2);
-                return;
-            }
-            for (const auto& pair : result)
-            {
-                auto& existingSet = pair.first;
-                if (set == existingSet)
-                    return;
-            }
-            if (expr.hasOnlySingleChar(arena))
-                result.insert(result.cbegin(), std::move(std::pair<PositionSet, PositionSet>(set, expr)));
-            else
-                result.emplace_back(set, expr);
-        }
-    };
-
-    std::vector<std::pair<PositionSet, PositionSet>> PositionSet::BreakByPositionSet(Arena& arena)
-    {
-        PositionSetBreaker  breaker(*this, arena);
-        return breaker.run();
-    }
-
     int PositionSet::getAcceptLexId() const
     {
         auto minLex = -1;
@@ -1878,18 +1776,6 @@ namespace RegularExpression
         return minLex;
     }
 
-    std::string PositionSet::toDebugString() const
-    {
-        std::string debug;
-        for (auto *val : *this)
-        {
-            if (debug.size())
-                debug += "&&";
-            debug += val->toDebugString();
-        }
-        return debug;
-    }
-
     std::string PositionSet::toDebugIdList() const
     {
         std::string debug;
@@ -1900,33 +1786,6 @@ namespace RegularExpression
             debug += " ";
         }
         return debug;
-    }
-
-    const Set* PositionSet::intersectAll(Arena& arena) const
-    {
-        const Set* set = nullptr;
-        for (auto *val : *this)
-        {
-            if (set)
-                set = set->intersectWith(val->getValuesSet(), arena);
-            else
-                set = val->getValuesSet();
-        }
-        if (set)
-            return set;
-        return EmptySet::get();
-    }
-
-    PositionSet PositionSet::removeEachIn(const Set* set, Arena& arena) const
-    {
-        PositionSet ret;
-        for (auto *val : *this)
-        {
-            if (val->getValuesSet()->substract(set, arena) == EmptySet::get())
-                continue;
-            ret.insert(val);
-        }
-        return ret;
     }
 
     bool PositionSet::operator==(const PositionSet & s) const
@@ -1947,23 +1806,6 @@ namespace RegularExpression
     {
         *(std::pmr::set<CharValueNode*>*)this = std::move(set);
         return *this;
-    }
-
-    bool PositionSet::hasOnlySingleChar(Arena& arena) const
-    {
-        auto set = intersectAll(arena);
-        if (auto interval = dynamic_cast<const Interval*>(set))
-        {
-            return interval->getMin() == interval->getMax();
-        }
-        if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
-        {
-            if (multiInterval->getIntervals().size() != 1)
-                return false;
-            auto interval = *multiInterval->getIntervals().begin();
-            return interval.getMin() == interval.getMax();
-        }
-        return false;
     }
 
     CharValueNode::CharValueNode(Arena& arena)

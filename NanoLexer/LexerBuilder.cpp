@@ -5,6 +5,9 @@
 #include <memory.h>
 #include <stdio.h>
 #include <cassert>
+#include <limits>
+#include <queue>
+#include <algorithm>
 
 #include "LexerBuilder.h"
 
@@ -14,146 +17,128 @@ std::fstream	trace_expreg;
 
 #define INDENT		for (int z=0;z<indent;z++) {scode << "    ";}
 
-namespace std
-{
-    bool less<::RegularExpression::State>::operator()(const ::RegularExpression::State &lhs, const ::RegularExpression::State &rhs) const
-    {
-        return lhs.GetId() < rhs.GetId();
-    }
-}
-
 namespace RegularExpression
 {
+    namespace
+    {
+        // the characters are 0 .. alphabetEnd-1
+        constexpr int alphabetEnd = std::numeric_limits<CHARSET_TYPE>::max() + 1;
+
+        // The intervals of a set of single characters or of a MultiInterval.
+        std::vector<Interval> intervalsOf(const Set* set)
+        {
+            if (auto interval = dynamic_cast<const Interval*>(set))
+                return { *interval };
+            if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
+                return { multiInterval->getIntervals().begin(), multiInterval->getIntervals().end() };
+            return {};
+        }
+
+        // true if the set is made of separate single characters: one case of a switch each
+        bool isSingleChars(const Set* set)
+        {
+            auto intervals = intervalsOf(set);
+            if (intervals.empty())
+                return false;
+            for (const auto& interval : intervals)
+                if (interval.getMin() != interval.getMax())
+                    return false;
+            return true;
+        }
+
+        // Adds to 'bounds' the first character of each interval of the set and the character after it.
+        void addBounds(const Set* set, std::set<int>& bounds)
+        {
+            const std::pmr::set<Interval>* intervals = nullptr;
+            if (auto interval = dynamic_cast<const Interval*>(set))
+            {
+                bounds.insert(interval->getMin());
+                bounds.insert(interval->getMax() + 1);
+            }
+            else if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
+                intervals = &multiInterval->getIntervals();
+            else if (auto antiInterval = dynamic_cast<const MultiAntiInterval*>(set))
+                intervals = &antiInterval->getIntervals();
+            if (intervals)
+            {
+                for (const auto& interval : *intervals)
+                {
+                    bounds.insert(interval.getMin());
+                    bounds.insert(interval.getMax() + 1);
+                }
+            }
+        }
+
+        bool contains(const Set* set, int c)
+        {
+            auto in = [c](const std::pmr::set<Interval>& intervals) {
+                for (const auto& interval : intervals)
+                    if (interval.getMin() <= c && c <= interval.getMax())
+                        return true;
+                return false;
+            };
+            if (auto interval = dynamic_cast<const Interval*>(set))
+                return interval->getMin() <= c && c <= interval->getMax();
+            if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
+                return in(multiInterval->getIntervals());
+            if (auto antiInterval = dynamic_cast<const MultiAntiInterval*>(set))
+                return !in(antiInterval->getIntervals());
+            if (set == WholeSet::get())
+                return true;
+            assert(set == EmptySet::get());
+            return false;
+        }
+
+        // Adds the intervals [first, last] to a MultiInterval or a MultiAntiInterval.
+        template <typename MultiSet>
+        const Set* addIntervals(MultiSet* set, const std::vector<std::pair<int, int>>& intervals)
+        {
+            for (const auto& [first, last] : intervals)
+                set->addInterval(Interval((CHARSET_TYPE)first, (CHARSET_TYPE)last));
+            return set;
+        }
+
+        // The set of the characters of the intervals [first, last] given, in increasing order and separate: an interval
+        // or a MultiInterval.
+        const Set* makeIntervals(const std::vector<std::pair<int, int>>& intervals, Arena& arena)
+        {
+            if (intervals.size() == 1)
+                return arena.make<Interval>((CHARSET_TYPE)intervals[0].first, (CHARSET_TYPE)intervals[0].second);
+            return addIntervals(arena.make<MultiInterval>(arena), intervals);
+        }
+
+        // The set of the characters of the intervals [first, last] given, in increasing order and separate. The
+        // smallest representation is chosen: an interval, the intervals, or all the characters but some intervals.
+        const Set* makeSet(const std::vector<std::pair<int, int>>& intervals, Arena& arena)
+        {
+            std::vector<std::pair<int, int>> complement;
+            int next = 0;
+            for (const auto& [first, last] : intervals)
+            {
+                if (first > next)
+                    complement.emplace_back(next, first - 1);
+                next = last + 1;
+            }
+            if (next < alphabetEnd)
+                complement.emplace_back(next, alphabetEnd - 1);
+            if (complement.empty())
+                return WholeSet::get();
+            if (complement.size() < intervals.size())
+            {
+                return addIntervals(arena.make<MultiAntiInterval>(arena), complement);
+            }
+            return makeIntervals(intervals, arena);
+        }
+    }
+
     //////////////////////////////////////////////////////////////////////////
     //  State
 
-    State::State(const PositionSet &a, short id, short acceptLex, Arena& arena)
-        :m_positions(a), m_arena(&arena)
+    State::State(short id, short acceptLex)
     {
         m_ident = id;
         m_idLexAccepted = acceptLex;
         m_nbRef = 0;
-    }
-
-    State::State(State&& s) noexcept
-        :m_positions(std::move(s.m_positions))
-        ,m_transitions(std::move(s.m_transitions))
-        ,m_arena(s.m_arena)
-    {
-        m_ident = s.m_ident;
-        m_idLexAccepted = s.m_idLexAccepted;
-        m_nbRef = s.m_nbRef;
-    }
-
-    bool State::operator==(const State & s) const
-    {
-        if (m_idLexAccepted != s.m_idLexAccepted)
-            return false;
-        if (m_transitions.size() != s.m_transitions.size())
-            return false;
-        auto iter1 = m_transitions.begin();
-        auto iter2 = s.m_transitions.begin();
-        for (;iter1 != m_transitions.end();iter1++,iter2++)
-        {
-            if (iter1->first.intersectAll(*m_arena) != iter2->first.intersectAll(*m_arena))
-                return false;
-            if (iter1->second != iter2->second)
-                return false;
-        }
-        return true;
-    }
-
-    void    State::ComputeNextStates(std::map<PositionSet, State>&   mapState, std::vector<State*>&   listState)
-    {
-        auto expressions = m_positions.BreakByPositionSet(*m_arena);
-        for (const auto& pair : expressions)
-        {
-            auto& positionSet = pair.first;
-            PositionSet next;
-            for (auto pos : positionSet)
-            {
-                auto temp = pos->getNextPos();
-                next.insert(temp.begin(), temp.end());
-            }
-
-            if (next.size() == 0)
-                continue;
-
-            State *newState = nullptr;
-            auto iter = mapState.find(next);
-            if (iter == mapState.end())
-            {
-                int nextId = (int)mapState.size();
-                auto iter = mapState.emplace(next, State(next,nextId,next.getAcceptLexId(),*m_arena));
-                assert(iter.second);
-                newState = &iter.first->second;
-                listState.push_back(newState);
-            }
-            else
-                newState = &iter->second;
-
-            // if it's not a duplicate transition ... 
-            bool alreadyExist = false;
-            for (auto& transition : m_transitions)
-            {
-                auto exprDisplay = transition.first;
-                auto state = transition.second;
-                if (state == newState && exprDisplay == pair.second)
-                {
-                    alreadyExist = true;
-                    break;
-                }
-            }
-            if (!alreadyExist)
-                // ... we save the new transition
-                m_transitions.emplace_back(pair.second, newState);
-        }
-    }
-
-    bool State::removeRedundantTransitions()
-    {
-        bool changed = false;
-        for (auto iter = m_transitions.begin(); iter != m_transitions.end();)
-        {
-            const auto& expr1 = iter->first;
-            const State* state1 = iter->second;
-            auto next = iter;
-            next++;
-            bool toRemove = false;
-            for (; next != m_transitions.end(); next++)
-            {
-                const auto& expr2 = next->first;
-                const State* state2 = next->second;
-                if (state1 == state2)
-                {
-                    if (expr1.intersectAll(*m_arena)->substract(expr2.intersectAll(*m_arena), *m_arena) == EmptySet::get())
-                    {
-                        toRemove = true;
-                        changed = true;
-                        break;
-                    }
-                }
-            }
-            if (toRemove)
-                iter = m_transitions.erase(iter);
-            else
-                iter++;
-        }
-        return changed;
-    }
-
-    bool State::replace(const State * oldState, State * newState)
-    {
-        bool changed = false;
-        for (auto& transition : m_transitions)
-        {
-            if (transition.second == oldState)
-            {
-                transition.second = newState;
-                changed = true;
-            }
-        }
-        return changed;
     }
 
     std::string State::toDebugString(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const
@@ -171,10 +156,9 @@ namespace RegularExpression
         debug += ":";
         for (const auto& pair : getTransitions())
         {
-            auto exprNode = pair.first;
+            auto *set = pair.first;
             auto *nextState = pair.second;
-            auto exprStr = exprNode.toDebugString();
-            debug += exprStr.size()?exprStr:"else";
+            debug += (set == WholeSet::get()) ? "else" : set->toDebugString();
             if (nextState->getTransitions().size())
             {
                 debug += "->s";
@@ -226,10 +210,6 @@ namespace RegularExpression
                 debug += "else->pop";
             debug += ";";
         }
-#ifdef TRACE_EXPREG
-        debug += "    ";
-        debug += m_positions.toDebugIdList();
-#endif
         return debug;
     }
 
@@ -281,47 +261,41 @@ namespace RegularExpression
         }
     }
 
-    bool State::IsRecursiveState() const
-    {
-        for (const auto& transition : getTransitions())
-        {
-            const auto* nextState = transition.second;
-            if (nextState == this)
-                return true;
-        }
-        return false;
-    }
-
     std::string State::toCpp(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const
     {
         std::ostringstream scode;
-        int indent = 2;
+        int indent = 3;     // of the code; the labels are one level less
         int singleCharCount = 0;
         int otherSetCount = 0;
 
-        if (isReferenced())
+        // state0 is the label of the initial state, targeted by any transition to it and, in a sub context, after each
+        // match that does not pop
+        bool declareC = false;
+        if (GetId() == 0)
         {
-            INDENT; scode << "state" << GetId() << ":" << std::endl;
+            if (isReferenced() || withState0)
+            {
+                INDENT; scode << "int c;" << std::endl;
+                indent--;
+                INDENT; scode << "state0:" << std::endl;
+                indent++;
+            }
+            else
+                declareC = true;
         }
-        indent++;
+        else if (isReferenced())
+        {
+            indent--;
+            INDENT; scode << "state" << GetId() << ":" << std::endl;
+            indent++;
+        }
         // a pushing rule is accepted only once its pushed context has returned successfully: its tentative match is not
         // an accept point
         if ((getIdLexAccepted() >= 0) && isMainContext && (pushCtx.find(getIdLexAccepted()) == pushCtx.end()))
         {
             INDENT; scode << "lexer->accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
         }
-        if ((IsRecursiveState() || withState0) && (GetId() == 0))
-        {
-            INDENT; scode << "int c;" << std::endl;
-            indent--;
-            INDENT; scode << "state0:" << std::endl;
-            indent++;
-            INDENT;
-        }
-        else
-        {
-            INDENT; if (GetId() == 0) scode << "int ";
-        }
+        INDENT; if (declareC) scode << "int ";
         if (isMainContext)
         {
             scode << "c = get(); if (c==Traits::eof()) goto eof;" << std::endl;
@@ -335,42 +309,32 @@ namespace RegularExpression
             indent--;
             INDENT; scode << "state0_noread:" << std::endl; indent++;
         }
+        auto printTarget = [&](const State* nextState) {
+            if (nextState->getTransitions().size())
+                scode << "goto state" << nextState->GetId() << ";" << std::endl;
+            else if (nextState->getIdLexAccepted() >= 0)
+            {
+                printAction(isMainContext, scode, nextState, pops, pushCtx, id2OnMatchCode, withOnFailure);
+                scode << std::endl;
+            }
+            else
+                assert(false);
+        };
         for (const auto& transition : getTransitions())
         {
-            const auto& expr = transition.first;
+            const auto* set = transition.first;
             const auto* nextState = transition.second;
-            if (expr.hasOnlySingleChar(*m_arena))
+            if (isSingleChars(set))
             {
                 if (singleCharCount == 0)
                 {
                     INDENT;
                     scode << "switch (c){" << std::endl;
                 }
-                auto set = expr.intersectAll(*m_arena);
-                auto inter = dynamic_cast<const Interval*>(set);
-                const Interval *interval = nullptr;
-                if (!inter)
-                {
-                    auto multiInterval = dynamic_cast<const MultiInterval*>(set);
-                    interval = &*multiInterval->getIntervals().begin();
-                    if (!interval)
-                        assert(false);
-                }
-                else
-                {
-                    interval = inter;
-                }
                 INDENT;
-                scode << "case " << char2stringExpr(interval->getMin()) << ": ";
-                if (nextState->getTransitions().size())
-                    scode << "goto state" << nextState->GetId() << ";" << std::endl;
-                else if (nextState->getIdLexAccepted() >= 0)
-                {
-                    printAction(isMainContext, scode, nextState, pops, pushCtx, id2OnMatchCode, withOnFailure);
-                    scode << std::endl;
-                }
-                else
-                    assert(false);
+                for (const auto& interval : intervalsOf(set))
+                    scode << "case " << char2stringExpr(interval.getMin()) << ": ";
+                printTarget(nextState);
                 singleCharCount++;
             }
             else
@@ -380,41 +344,9 @@ namespace RegularExpression
                     INDENT; scode << "default:" << std::endl;
                 }
                 INDENT;
-                if (expr.size())
-                {
-                    // then it's an "else"
-                    scode << "if (";
-                    int cpt = 0;
-                    bool withParenthesis = expr.size() > 1;
-                    for (auto *val : expr)
-                    {
-                        if (cpt)
-                            scode << "||";
-                        if (withParenthesis)
-                            scode << "(";
-                        auto condition = val->toCpp("c", false);
-                        if (condition.length() == 0)
-                            assert(false);
-                        scode << condition;
-                        if (withParenthesis)
-                            scode << ")";
-                        cpt++;
-                    }
-                    scode << ") ";
-                }
-                if (nextState->getTransitions().size())
-                {
-                    scode << "goto state" << nextState->GetId() << ";" << std::endl;
-                }
-                else if (nextState->getIdLexAccepted() >= 0)
-                {
-                    printAction(isMainContext, scode, nextState, pops, pushCtx, id2OnMatchCode, withOnFailure);
-                    scode << std::endl;
-                }
-                else
-                {
-                    assert(false);
-                }
+                if (set != WholeSet::get())
+                    scode << "if (" << set->toCpp("c", false) << ") ";
+                printTarget(nextState);
                 otherSetCount++;
             }
         }
@@ -489,9 +421,7 @@ namespace RegularExpression
         :m_arena(ctx.m_arena)
     {
         m_phead = ctx.m_phead; ctx.m_phead = nullptr;
-        m_mapState = std::move(ctx.m_mapState);
         m_states = std::move(ctx.m_states);
-        m_AcceptState = std::move(ctx.m_AcceptState);
         m_name = std::move(ctx.m_name);
         m_isMain = ctx.m_isMain;
         m_lexemeCount = ctx.m_lexemeCount; ctx.m_lexemeCount = 0;
@@ -506,9 +436,6 @@ namespace RegularExpression
 
     void LexerContext::ComputeLexer()
     {
-        std::vector<State*>   listState;
-        std::map<int, short>  pos2acceptLex;
-
         if (!m_phead)
             return;			// !!! ERROR !!!
 
@@ -521,93 +448,250 @@ namespace RegularExpression
 
         m_phead->computeFirstPos();
         m_phead->computeLastPos();
-        const auto &FirstPos = m_phead->getFirstPos();
-        const auto &LastPos = m_phead->getLastPos();
         m_phead->computeNextPos();
+        const auto &firstPos = m_phead->getFirstPos();
 
-        auto iterState = m_mapState.emplace(FirstPos, State(FirstPos,0,-1,m_arena));
-        assert(iterState.second);   // check that starting state was added
-        auto &initialState = iterState.first->second;
-        listState.push_back(&initialState);
-        do
+        // 1 - The alphabet classes: the characters are split by the bounds of the sets of every position of the context,
+        // so every transition is the same for all the characters of a class. Class k is [classStart[k], classStart[k+1]-1].
+        std::set<int> bounds{ 0, alphabetEnd };
         {
-            std::vector<State*>   newStates;
-            for (auto *state : listState)
+            std::set<CharValueNode*> visited;
+            std::vector<CharValueNode*> toVisit(firstPos.begin(), firstPos.end());
+            while (!toVisit.empty())
             {
-                state->ComputeNextStates(m_mapState, newStates);
-                m_states.push_back(state);
+                auto* pos = toVisit.back();
+                toVisit.pop_back();
+                if (!visited.insert(pos).second)
+                    continue;
+                addBounds(pos->getValuesSet(), bounds);
+                toVisit.insert(toVisit.end(), pos->getNextPos().begin(), pos->getNextPos().end());
             }
-            listState = std::move(newStates);
-        } while (listState.size());
-
-        // simplify when possible
-        bool changed = false;
-        do
-        {
-            changed = false;
-
-            // remove redundant transitions
-            for (auto *state : m_states)
-                changed |= state->removeRedundantTransitions();
-
-            // look for duplicate states
-            std::map<State*, State*> statesToBeRemoved;
-            for (auto iter1 = m_states.begin();iter1!=m_states.end();)
+        }
+        const std::vector<int> classStart(bounds.begin(), std::prev(bounds.end()));
+        const int classCount = (int)classStart.size();
+        auto classLast = [&](int k) { return ((k + 1 < classCount) ? classStart[k + 1] : alphabetEnd) - 1; };
+        // adds class k to increasing intervals; returns false if it starts a new interval
+        auto appendClass = [&](std::vector<std::pair<int, int>>& intervals, int k) {
+            if (!intervals.empty() && intervals.back().second + 1 == classStart[k])
             {
-                if (iter1 != m_states.end() && statesToBeRemoved.find(*iter1) != statesToBeRemoved.end())
-                    iter1++;
-                if (iter1 == m_states.end())
-                    break;
-                auto *state1 = *iter1;
-                iter1++;
-                for (auto iter2 = iter1; iter2 != m_states.end();iter2++)
+                intervals.back().second = classLast(k);
+                return true;
+            }
+            intervals.emplace_back(classStart[k], classLast(k));
+            return false;
+        };
+
+        // 2 - The followpos construction: one state per set of positions, its transition on each class (-1: none)
+        struct DfaState
+        {
+            PositionSet         positions;
+            short               idLexAccepted;
+            std::vector<int>    next;
+        };
+        std::vector<DfaState> dfa;
+        std::map<PositionSet, int> positions2state;
+        auto stateOf = [&](const PositionSet& positions) {
+            auto iter = positions2state.find(positions);
+            if (iter != positions2state.end())
+                return iter->second;
+            int index = (int)dfa.size();
+            positions2state.emplace(positions, index);
+            dfa.push_back({ positions, (short)positions.getAcceptLexId(), {} });
+            return index;
+        };
+        stateOf(firstPos);
+        dfa[0].idLexAccepted = -1;     // the initial state accepts nothing
+        for (size_t s = 0; s < dfa.size(); s++)
+        {
+            const PositionSet positions = dfa[s].positions;     // stateOf() may move dfa
+            std::vector<int> next(classCount, -1);
+            for (int k = 0; k < classCount; k++)
+            {
+                PositionSet nextPositions;
+                for (auto* pos : positions)
                 {
-                    auto *state2 = *iter2;
-                    if (state1 != state2 && *state1 == *state2)
-                        statesToBeRemoved.emplace(state2, state1);
+                    if (contains(pos->getValuesSet(), classStart[k]))
+                        nextPositions.insert(pos->getNextPos().begin(), pos->getNextPos().end());
                 }
+                if (!nextPositions.empty())
+                    next[k] = stateOf(nextPositions);
             }
+            dfa[s].next = std::move(next);
+        }
 
-            // replace everywhere reference to state2 by a reference to state1
-            for (auto& pair : statesToBeRemoved)
+        // 3 - Moore's partition refinement. A missing transition goes to the dead state, the last one. The first
+        // partition groups the states by accepted lexeme: the code of a state depends only on it and on its transitions.
+        const int dead = (int)dfa.size();     // index of the dead state
+        auto nextOf = [&](int s, int k) { return (s == dead || dfa[s].next[k] < 0) ? dead : dfa[s].next[k]; };
+        std::vector<int> block(dfa.size() + 1);
+        size_t blockCount = 0;
+        {
+            std::map<short, int> acceptBlock;
+            for (int s = 0; s <= dead; s++)
+                block[s] = acceptBlock.emplace((s == dead) ? -1 : dfa[s].idLexAccepted, (int)acceptBlock.size()).first->second;
+            blockCount = acceptBlock.size();
+        }
+        while (true)
+        {
+            std::map<std::vector<int>, int> signatures;
+            std::vector<int> newBlock(block.size());
+            for (int s = 0; s <= dead; s++)
             {
-                State *oldState = pair.first;
-                State *newState = pair.second;
-                for (auto iter = m_states.begin(); iter != m_states.end();)
+                std::vector<int> signature;
+                signature.reserve(classCount + 1);
+                signature.push_back(block[s]);
+                for (int k = 0; k < classCount; k++)
+                    signature.push_back(block[nextOf(s, k)]);
+                newBlock[s] = signatures.emplace(std::move(signature), (int)signatures.size()).first->second;
+            }
+            block = std::move(newBlock);
+            if (signatures.size() == blockCount)
+                break;
+            blockCount = signatures.size();
+        }
+
+        // 4 - The minimal DFA: one state per block reachable from the initial state. The targets of a block are listed
+        // in increasing order of their first character, with the classes leading to each.
+        std::vector<int> representative(blockCount, -1);
+        for (int s = 0; s < dead; s++)
+        {
+            if (representative[block[s]] < 0)
+                representative[block[s]] = s;
+        }
+        std::vector<std::vector<std::pair<int, std::vector<int>>>> targets(blockCount);
+        std::vector<int> order;     // breadth first from the initial state
+        {
+            std::vector<bool> visited(blockCount, false);
+            std::queue<int> toVisit;
+            toVisit.push(block[0]);
+            visited[block[0]] = true;
+            while (!toVisit.empty())
+            {
+                int b = toVisit.front();
+                toVisit.pop();
+                order.push_back(b);
+                auto& blockTargets = targets[b];
+                for (int k = 0; k < classCount; k++)
                 {
-                    State *state = *iter;
-                    if (state == oldState)
-                    {
-                        iter = m_states.erase(iter);
-                    }
+                    int target = block[nextOf(representative[b], k)];
+                    if (target == block[dead])
+                        continue;
+                    auto iter = std::find_if(blockTargets.begin(), blockTargets.end(), [target](const auto& pair) { return pair.first == target; });
+                    if (iter == blockTargets.end())
+                        blockTargets.emplace_back(target, std::vector<int>{ k });
                     else
+                        iter->second.push_back(k);
+                }
+                for (const auto& [target, classes] : blockTargets)
+                {
+                    if (!visited[target])
                     {
-                        changed |= state->replace(oldState, newState);
-                        iter++;
+                        visited[target] = true;
+                        toVisit.push(target);
                     }
                 }
             }
-        } while (changed);
+        }
 
-        // count the references on each state
-        for (auto *state : m_states)
+        // The states with transitions are numbered first, in breadth first order: they are the ones in the code. The
+        // final states follow.
+        std::vector<State*> blockState(blockCount, nullptr);
+        m_states.clear();
+        for (bool withTransitions : { true, false })
         {
-            for (const auto &pair : state->getTransitions())
+            for (int b : order)
             {
-                auto *s = pair.second;
-                s->incrRefCount();
+                if (targets[b].empty() == withTransitions)
+                    continue;
+                m_states.push_back(std::make_unique<State>((short)m_states.size(), dfa[representative[b]].idLexAccepted));
+                blockState[b] = m_states.back().get();
             }
+        }
+
+        // The transitions of each state, one per target. The targets made of single characters are the cases of a
+        // switch, tested first: the condition of another target may include these characters, when it makes it simpler.
+        // When every character has a target, the most complex condition becomes the "else".
+        for (int b : order)
+        {
+            const auto& blockTargets = targets[b];
+            if (blockTargets.empty())
+                continue;
+            std::vector<int> targetOfClass(classCount, -1);    // index in blockTargets
+            std::vector<std::vector<std::pair<int, int>>> targetIntervals(blockTargets.size());    // exact characters of each target
+            for (size_t t = 0; t < blockTargets.size(); t++)
+            {
+                for (int k : blockTargets[t].second)
+                {
+                    targetOfClass[k] = (int)t;
+                    appendClass(targetIntervals[t], k);
+                }
+            }
+            std::vector<bool> isSwitchTarget(blockTargets.size());
+            std::vector<bool> isSwitchClass(classCount, false);
+            for (size_t t = 0; t < blockTargets.size(); t++)
+            {
+                isSwitchTarget[t] = std::all_of(targetIntervals[t].begin(), targetIntervals[t].end(), [](const auto& interval) { return interval.first == interval.second; });
+                if (isSwitchTarget[t])
+                    for (int k : blockTargets[t].second)
+                        isSwitchClass[k] = true;
+            }
+            bool everyCharacter = std::find(targetOfClass.begin(), targetOfClass.end(), -1) == targetOfClass.end();
+
+            std::vector<const Set*> sets(blockTargets.size());
+            int elseTarget = -1;
+            size_t elseSize = 0;
+            for (size_t t = 0; t < blockTargets.size(); t++)
+            {
+                if (isSwitchTarget[t])
+                {
+                    sets[t] = makeIntervals(targetIntervals[t], m_arena);
+                    continue;
+                }
+                // the runs of characters of the target or of the switch that contain characters of the target
+                std::vector<std::pair<int, int>> intervals;
+                bool runHasTarget = false;
+                for (int k = 0; k < classCount; k++)
+                {
+                    bool isTarget = (targetOfClass[k] == (int)t);
+                    if (isTarget || isSwitchClass[k])
+                    {
+                        if (!appendClass(intervals, k))
+                        {
+                            // a new run: the previous one is dropped if it has no character of the target
+                            if (intervals.size() > 1 && !runHasTarget)
+                                intervals.erase(intervals.end() - 2);
+                            runHasTarget = false;
+                        }
+                        runHasTarget |= isTarget;
+                    }
+                }
+                if (!intervals.empty() && !runHasTarget)
+                    intervals.pop_back();
+                sets[t] = makeSet(intervals, m_arena);
+                if (everyCharacter && intervals.size() >= elseSize)
+                {
+                    elseTarget = (int)t;
+                    elseSize = intervals.size();
+                }
+            }
+
+            auto* state = blockState[b];
+            for (bool switchCases : { true, false })
+            {
+                for (size_t t = 0; t < blockTargets.size(); t++)
+                {
+                    if (isSwitchTarget[t] == switchCases && (int)t != elseTarget)
+                        state->addTransition(sets[t], blockState[blockTargets[t].first]);
+                }
+            }
+            if (elseTarget >= 0)
+                state->addTransition(WholeSet::get(), blockState[blockTargets[elseTarget].first]);
         }
     }
 
     BaseLexerTreeNode *LexerContext::GetExprTree()
     {
         return m_phead;
-    }
-
-    const std::map<PositionSet, State>& LexerContext::getMapState() const
-    {
-        return m_mapState;
     }
 
     std::string LexerContext::declareToCpp() const
@@ -634,7 +718,7 @@ namespace RegularExpression
         bool withNoread = false;
         if (!isMainContext)
         {
-            for (const auto* state : getStates())
+            for (const auto& state : getStates())
             {
                 auto idLex = state->getIdLexAccepted();
                 if ((idLex >= 0) && state->getTransitions().size() && (m_pops.find(idLex) == m_pops.end()))
@@ -654,7 +738,7 @@ namespace RegularExpression
         }
 
         INDENT; scode << "bool " << m_name << "(){" << std::endl; indent++;
-        for (auto* state : getStates())
+        for (const auto& state : getStates())
         {
             if (state->getTransitions().size())
             {
@@ -706,7 +790,7 @@ namespace RegularExpression
     std::string LexerContext::getDebugString() const
     {
         std::string debug;
-        for (auto state : getStates())
+        for (const auto& state : getStates())
         {
             if (state->getTransitions().size())
                 debug += state->toDebugString(m_isMain, m_pops, m_mapPush) + "\n";

@@ -86,15 +86,9 @@ namespace RegularExpression
         PositionSet(PositionSet &&s) noexcept :std::pmr::set<CharValueNode*>(std::move(s)) {}
         PositionSet(CharValueNode *v) { insert(v); }
 
-        std::vector<std::pair<PositionSet, PositionSet>> BreakByPositionSet(Arena& arena);
         int getAcceptLexId() const;
-        std::string toDebugString() const;
-        const Set* intersectAll(Arena& arena) const;
-        PositionSet removeEachIn(const Set* set, Arena& arena) const;
         bool operator ==(const PositionSet& s) const;
         PositionSet& operator=(PositionSet&& set);
-        bool hasOnlySingleChar(Arena& arena) const;
-        PositionSet with(CharValueNode *v) const { PositionSet s = *this; s.insert(v); return s; }
 
         std::string toDebugIdList() const;
     };

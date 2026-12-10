@@ -4,6 +4,7 @@
 #include <unordered_map>
 #include <functional>
 #include <vector>
+#include <memory>
 #include <sstream>
 
 #define T_EXPRTREE	1
@@ -13,58 +14,36 @@
 
 namespace RegularExpression
 {
-    class State;
-}
-
-namespace std
-{
-    template <>
-    class less<::RegularExpression::State>
-    {
-    public:
-        bool operator()(const ::RegularExpression::State &lhs, const ::RegularExpression::State &rhs) const;
-    };
-}
-
-namespace RegularExpression
-{
     extern std::fstream		f_Unit_Lexer;
 
     typedef std::unordered_set<CHARSET_TYPE>   SET_CHAR;
 
     class LexerContext;
+    // A state of the minimal DFA of a context. Its transitions are in the order of the generated code: first the ones
+    // made of single characters (the cases of a switch), then the others; a transition on WholeSet is the "else" (all
+    // the characters not taken by the transitions before it) and comes last. A condition may include characters of the
+    // single character transitions: they are tested first. A missing character fails the match.
     class State
     {
-        PositionSet      m_positions;
         short       m_ident;
-        std::vector<std::pair<PositionSet, State*>>    m_transitions;     // vector expression, state
+        std::vector<std::pair<const Set*, State*>>    m_transitions;     // set of characters, next state
         short       m_idLexAccepted;      // -1 if none
         short       m_nbRef;
-        Arena*      m_arena;            // of the generator: receives the sets computed from m_transitions
 
         void printAction(bool isMainContext, std::ostringstream& scode, const State* nextState, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withOnFailure) const;
     public:
-        State(const PositionSet &a, short id, short acceptLex, Arena& arena);
+        State(short id, short acceptLex);
         State(const State&) = delete;
-        State(State&& s) noexcept;
 
-        bool operator==(const State& s) const;
-
-        void    ComputeNextStates(std::map<PositionSet, State>&   m_mapState, std::vector<State*>&   listState);
-        bool    removeRedundantTransitions();
-        bool    replace(const State* oldState, State* newState);
+        inline void addTransition(const Set* set, State* next) { m_transitions.emplace_back(set, next); next->m_nbRef++; }
         std::string toDebugString(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const;
 
         inline short GetId() const { return m_ident; }
-        inline void setIdLexAccepted(short idLex) { if (m_idLexAccepted == -1 || idLex < m_idLexAccepted) m_idLexAccepted = idLex; }
         inline short getIdLexAccepted() const { return m_idLexAccepted; }
-        inline void incrRefCount() { m_nbRef++; }
         inline bool isReferenced() const { return m_nbRef > 0; }
 
-        inline const std::vector<std::pair<PositionSet, State*>>& getTransitions() const { return m_transitions; }
-        inline const PositionSet& getPositions() const { return m_positions; }
+        inline const std::vector<std::pair<const Set*, State*>>& getTransitions() const { return m_transitions; }
 
-        bool IsRecursiveState() const;
         std::string toCpp(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const;
     };
 
@@ -72,12 +51,7 @@ namespace RegularExpression
     {
         Arena&                              m_arena;    // of the generator, which owns the trees and m_phead
         BaseLexerTreeNode*	                m_phead;
-        std::map<PositionSet, State>        m_mapState;
-        std::vector<State*>                 m_states;
-
-        std::vector<short>			m_AcceptState;		// array of accept state. lenght of array = number of states.
-        // if m_AcceptState[i]=0 => the state i is not an accept state
-        // if m_AcceptState[i]=n => the state i is an accept state for the lexeme of id n.
+        std::vector<std::unique_ptr<State>> m_states;     // the minimal DFA, s0 first, in the order of their ids
 
         std::string	    m_name;
         bool            m_isMain;   // the main context, the one lex() starts from
@@ -91,7 +65,7 @@ namespace RegularExpression
         LexerContext(const LexerContext& ctx) = delete;
         LexerContext(LexerContext&& cts) noexcept;
 
-        inline const std::vector<State*>& getStates() const { return m_states; }
+        inline const std::vector<std::unique_ptr<State>>& getStates() const { return m_states; }
         inline int getLexemeCount() const { return m_lexemeCount; }
         inline const std::string& getName() const { return m_name; }
         inline void addPushContext(int idLex, LexerContext* ctx) { m_mapPush.emplace(idLex, ctx); }
@@ -101,7 +75,6 @@ namespace RegularExpression
         void ComputeLexer();
 
         BaseLexerTreeNode *GetExprTree();
-        const std::map<PositionSet, State>& getMapState() const;
         std::string declareToCpp() const;
         std::string bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode) const;
         std::string getOnMatchCode();
