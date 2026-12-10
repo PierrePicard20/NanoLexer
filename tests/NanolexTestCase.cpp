@@ -15,6 +15,7 @@
 #include <NlNamesLexer.h>
 #include <NlBackToStartLexer.h>
 #include <NlAlternationLexer.h>
+#include <NlNegatedClassInSetLexer.h>
 #include "checkLexemes.h"
 #include <chrono>
 #include <cstdlib>
@@ -341,4 +342,13 @@ TEST(NanolexTest, AlternationOfSequences) {
     std::vector<Token<L>> expectedLexemes = { {L::keyword_, "if"}, {L::blank_, " "}, {L::keyword_, "else"}, {L::blank_, " "},
         {L::identifier_, "ifse"}, {L::blank_, " "}, {L::identifier_, "iese"}, {L::blank_, " "}, {L::identifier_, "ifelse"} };
     checkLexemes<Lexer, L>("if else ifse iese ifelse", expectedLexemes);
+}
+
+// NlNegatedClassInSet.nl: [a\W] is 'a' or any character that is not a word character.
+TEST(NanolexTest, NegatedClassInCharacterSet) {
+    using Lexer = NlNegatedClassInSetLexer<std::string>;
+    using L = Lexer::Lexeme;
+    std::vector<Token<L>> expectedLexemes = { {L::other_, "a+ a-"}, {L::word_, "bc"}, {L::other_, "a."},
+        {L::word_, "xyz"}, {L::other_, "\xff"} };
+    checkLexemes<Lexer, L>("a+ a-bca.xyz\xff", expectedLexemes);
 }

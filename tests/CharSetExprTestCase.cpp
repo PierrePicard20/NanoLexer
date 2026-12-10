@@ -170,3 +170,43 @@ TEST_F(LexerFixture, Punct) {
 )regexp";
     ASSERT_EQ(debugStr, expected);
 }
+
+// A negated class in a character set stands for the same characters as outside it.
+TEST_F(LexerFixture, NegatedClassInCharset) {
+    ASSERT_EQ(generateDebugStr({ "\\W" }), generateDebugStr({ "[\\W]" }));
+    ASSERT_EQ(generateDebugStr({ "\\S" }), generateDebugStr({ "[\\S]" }));
+    ASSERT_EQ(generateDebugStr({ "\\D" }), generateDebugStr({ "[\\D]" }));
+}
+
+TEST_F(LexerFixture, NegatedClassInNegatedCharset) {
+    ASSERT_EQ(generateDebugStr({ "\\w" }), generateDebugStr({ "[^\\W]" }));
+    ASSERT_EQ(generateDebugStr({ "\\s" }), generateDebugStr({ "[^\\S]" }));
+    ASSERT_EQ(generateDebugStr({ "\\d" }), generateDebugStr({ "[^\\D]" }));
+}
+
+// 'a' is not in \W: [a\W] adds it.
+TEST_F(LexerFixture, NegatedClassMixedInCharset) {
+    auto expected =
+        R"regexp(s0:}['0'-'9'],['A'-'Z'],'_',['b'-'z']{->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "[a\\W]" }));
+    ASSERT_EQ(expected, generateDebugStr({ "[\\Wa]" }));
+}
+
+// '0'-'3' are not in \D: [0-3\D] adds them.
+TEST_F(LexerFixture, NegatedClassMixedWithRangeInCharset) {
+    auto expected =
+        R"regexp(s0:}['4'-'9']{->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "[0-3\\D]" }));
+    ASSERT_EQ(generateDebugStr({ "\\D" }), generateDebugStr({ "[\\s\\D]" }));
+}
+
+// [^\Wa] is \w without 'a'; 'a' is already in \S, so [^\Sa] is \s.
+TEST_F(LexerFixture, NegatedClassMixedInNegatedCharset) {
+    auto expected =
+        R"regexp(s0:{['0'-'9'],['A'-'Z'],'_',['b'-'z']}->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "[^\\Wa]" }));
+    ASSERT_EQ(generateDebugStr({ "\\s" }), generateDebugStr({ "[^\\Sa]" }));
+}

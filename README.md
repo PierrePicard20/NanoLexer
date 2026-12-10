@@ -316,6 +316,11 @@ catch (const NanoLexerException& e)
 | `[:punct:]`     | Punctuation characters |
 | `[:cntrl:]`     | Control characters (octal 000–037 and 177 in ASCII) |
 | `[:graph:]`     | Graphical characters: `[:alnum:]` and `[:punct:]` |
+| `\w`, `\W`      | A word character `[0-9A-Za-z_]`; any character but a word character |
+| `\d`, `\D`      | A digit `[0-9]`; any character but a digit |
+| `\s`, `\S`      | A space `[\t\n\v\f\r ]`; any character but a space |
+
+The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
 Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
 

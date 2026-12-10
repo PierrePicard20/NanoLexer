@@ -1,6 +1,8 @@
 #include "LexerTreeNode.h"
 
+#include <algorithm>
 #include <cassert>
+#include <limits>
 #include <string>
 
 namespace std
@@ -1560,6 +1562,22 @@ namespace RegularExpression
             }
         }
         m_intervals.insert(i);
+    }
+
+    MultiInterval* MultiAntiInterval::toMultiInterval(Arena& arena) const
+    {
+        constexpr int alphabetEnd = std::numeric_limits<CHARSET_TYPE>::max() + 1;
+        auto multi = arena.make<MultiInterval>(arena);
+        int next = 0;   // the first character not yet known to be excluded or added
+        for (const auto& excluded : m_intervals)
+        {
+            if (excluded.getMin() > next)
+                multi->addInterval(Interval(static_cast<CHARSET_TYPE>(next), excluded.getMin() - 1));
+            next = std::max(next, excluded.getMax() + 1);
+        }
+        if (next < alphabetEnd)
+            multi->addInterval(Interval(static_cast<CHARSET_TYPE>(next), alphabetEnd - 1));
+        return multi;
     }
 
     const Set* MultiAntiInterval::intersectWith(const Interval &i, Arena& arena) const

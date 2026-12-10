@@ -66,6 +66,7 @@ set (NL_LEXERS
 	NlNames
 	NlBackToStart
 	NlAlternation
+	NlNegatedClassInSet
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

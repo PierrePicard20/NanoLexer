@@ -224,6 +224,8 @@ namespace RegularExpression
         MultiAntiInterval(const MultiAntiInterval &m) = delete;
         inline const std::pmr::set<Interval>& getIntervals() const { return m_intervals; }
         void addInterval(const Interval &i);
+        // the same characters as explicit intervals: the whole alphabet minus the excluded intervals
+        MultiInterval* toMultiInterval(Arena& arena) const;
         const Set* intersectWith(const Interval &i, Arena& arena) const;
         const Set* unionWith(const Interval &i, Arena& arena) const;
 

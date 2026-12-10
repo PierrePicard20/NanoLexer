@@ -278,9 +278,12 @@ RegularExpression::BaseLexerTreeNode* built(ParseContext& ctx, RegularExpression
 
 RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpression::Set* set)
 {
+	// a negated class (\S, \D, \W) stands for the same characters, as explicit intervals
+	if (auto anti = dynamic_cast<const RegularExpression::MultiAntiInterval*>(set))
+		return anti->toMultiInterval(ctx.arena);
 	// the predefined classes are shared constants: l_charset extends a copy
 	auto multiInterval = dynamic_cast<const RegularExpression::MultiInterval*>(set);
-	assert(multiInterval);	// a negated class (\S, \D, \W) is not supported in a character set
+	assert(multiInterval);	// class_char only gives MultiInterval and MultiAntiInterval
 	return ctx.arena.make<RegularExpression::MultiInterval>(*multiInterval, ctx.arena);
 }
 
