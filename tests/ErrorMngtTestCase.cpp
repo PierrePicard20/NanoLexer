@@ -265,6 +265,16 @@ TEST(ErrorTest, TestMacroSyntaxError) {
     CHECK_NANOLEXEREXCEPTION(lexGen.addMacro("a|(b]|c", "myMacro"), "syntax error at row 5 in macro 'myMacro'");
 }
 
+// An empty alternative or an empty group is a syntax error.
+TEST(ErrorTest, EmptyAlternativeIsASyntaxError) {
+    LexerGenerator lexGen("test", true);
+    EXPECT_THROW(lexGen.addExpression("a|", "trailing"), NanoLexerException);
+    EXPECT_THROW(lexGen.addExpression("|a", "leading"), NanoLexerException);
+    EXPECT_THROW(lexGen.addExpression("a||b", "middle"), NanoLexerException);
+    EXPECT_THROW(lexGen.addExpression("()", "emptyGroup"), NanoLexerException);
+    EXPECT_THROW(lexGen.addExpression("(a|)b", "emptyInGroup"), NanoLexerException);
+}
+
 TEST(ErrorTest, TestUnknownMacro) {
     LexerGenerator lexGen("test", true);
     CHECK_NANOLEXEREXCEPTION(lexGen.addExpression("{myMacro}", "myExpression"), "Unknown macro identifier 'myMacro' in expression 'myExpression'");

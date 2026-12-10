@@ -320,3 +320,47 @@ TEST(LexerDebugString, DebugStringIsDeterministic) {
     ASSERT_FALSE(first.empty());
     ASSERT_EQ(first, debugString());
 }
+
+// Alternation binds looser than concatenation, which binds looser than the postfix operators.
+TEST_F(LexerFixture, AlternationOfSequences) {
+    ASSERT_EQ(generateDebugStr({ "(ab)|(cb)" }), generateDebugStr({ "ab|cb" }));
+    ASSERT_EQ(generateDebugStr({ "(if)|(else)" }), generateDebugStr({ "if|else" }));
+}
+
+TEST_F(LexerFixture, PostfixBindsTighterThanConcatenationAndAlternation) {
+    ASSERT_EQ(generateDebugStr({ "(a(b*))|c" }), generateDebugStr({ "ab*|c" }));
+    auto expected =
+R"regexp(s0:'a'->s1;
+s1:['b'-'c']->s2;
+s2:'d'->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generateDebugStr({ "a(b|c)d" }));
+}
+
+// A macro is an atom, whatever its content.
+TEST(LexerDebugString, MacroIsAnAtomInAlternationAndConcatenation) {
+    auto debugString = [](const std::string& macro, const std::string& expression) {
+        NanoLexer::LexerGenerator generator("test");
+        if (!macro.empty())
+            generator.addMacro(macro, "M");
+        generator.addExpression(expression);
+        generator.generateLexer();
+        return generator.getDebugString();
+    };
+    ASSERT_EQ(debugString("", "(ab)|c"), debugString("ab", "{M}|c"));
+    ASSERT_EQ(debugString("", "x(a|b)"), debugString("a|b", "x{M}"));
+    ASSERT_EQ(debugString("", "(a|b)y"), debugString("a|b", "{M}y"));
+}
+
+// In a verbatim expression, '|' is an ordinary character.
+TEST(LexerDebugString, VerbatimAlternationIsAPlainCharacter) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addVerbatimExpression("a|b");
+    generator.generateLexer();
+    auto expected =
+R"regexp(s0:'a'->s1;
+s1:'|'->s2;
+s2:'b'->accept 1;
+)regexp";
+    ASSERT_EQ(expected, generator.getDebugString());
+}

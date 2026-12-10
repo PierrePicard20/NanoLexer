@@ -92,17 +92,33 @@ int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
 %type <character> hexa_digit
 %type <character> char_literal
 %type <number> integer
-%type <node> l_reg_exp reg_exp
+%type <node> alternation concatenation postfix atom
 %type <interval> single_char
 %type <set> class_char
 %type <charset> l_charset charset
 
-%right '|' '?' '*' '+' '{'
-
 %%
 
-l_reg_exp :
-  l_reg_exp reg_exp
+/* From the loosest to the tightest: alternation, concatenation, postfix operators, atoms. */
+alternation :
+  alternation '|' concatenation
+    {
+		auto node2 = $3;
+		auto node1 = $1;
+        auto or_ = dynamic_cast<RegularExpression::OrNode*>(node1);
+        if (!or_)
+        {
+            or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
+            or_->addChild(node1);
+        }
+        or_->addChild(node2);
+		$$ = built(ctx, or_);
+    }
+|                     concatenation
+;
+
+concatenation :
+  concatenation postfix
 	{
 		auto node2 = $2;
 		auto node1 = $1;
@@ -119,10 +135,34 @@ l_reg_exp :
 		}
 		$$ = built(ctx, concat);
 	}
-|           reg_exp
+|               postfix
 ;
 
-reg_exp :
+postfix :
+  atom
+| postfix '?'
+    {
+		auto node = $1;
+        auto or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
+        if (node)
+            or_->addChild(node);
+        or_->addChild(ctx.arena.make<RegularExpression::EmptyNode>(ctx.arena));
+		$$ = built(ctx, or_);
+    }
+| postfix '*'
+	{
+		$$ = built(ctx, ctx.arena.make<RegularExpression::StarNode>(ctx.arena, $1));
+	}
+| postfix '+'
+	{
+		$$ = built(ctx, ctx.arena.make<RegularExpression::PlusNode>(ctx.arena, $1));
+	}
+| postfix '{' integer             '}' 		{ $$ = built(ctx, createRepeat(ctx, $1, $3)); }
+| postfix '{' integer ',' integer '}' 		{ $$ = built(ctx, createRangeMinMax(ctx, $1, $3, $5)); }
+| postfix '{' integer ','		  '}' 		{ $$ = built(ctx, createRangeMin(ctx, $1, $3)); }
+;
+
+atom :
   single_char
     {
 		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
@@ -153,41 +193,8 @@ reg_exp :
             range->addException(interval);
 		$$ = built(ctx, range);
     }
-| reg_exp '?'
-    {
-		auto node = $1;
-        auto or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
-        if (node)
-            or_->addChild(node);
-        or_->addChild(ctx.arena.make<RegularExpression::EmptyNode>(ctx.arena));
-		$$ = built(ctx, or_);
-    }
-| reg_exp '*'
-	{
-		$$ = built(ctx, ctx.arena.make<RegularExpression::StarNode>(ctx.arena, $1));
-	}
-| reg_exp '+'
-	{
-		$$ = built(ctx, ctx.arena.make<RegularExpression::PlusNode>(ctx.arena, $1));
-	}
-| reg_exp '|' reg_exp
-    {
-		auto node2 = $3;
-		auto node1 = $1;
-        auto or_ = dynamic_cast<RegularExpression::OrNode*>(node1);
-        if (!or_)
-        {
-            or_ = ctx.arena.make<RegularExpression::OrNode>(ctx.arena);
-            or_->addChild(node1);
-        }
-        or_->addChild(node2);
-		$$ = built(ctx, or_);
-    }
-| '(' l_reg_exp ')'							{ $$ = $2; }
+| '(' alternation ')'						{ $$ = $2; }
 | _MACRO_ 									{ $$ = built(ctx, findMacro(ctx)); }
-| reg_exp '{' integer             '}' 		{ $$ = built(ctx, createRepeat(ctx, $1, $3)); }
-| reg_exp '{' integer ',' integer '}' 		{ $$ = built(ctx, createRangeMinMax(ctx, $1, $3, $5)); }
-| reg_exp '{' integer ','		  '}' 		{ $$ = built(ctx, createRangeMin(ctx, $1, $3)); }
 ;
 
 hexa_digit:

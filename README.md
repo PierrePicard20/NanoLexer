@@ -317,6 +317,10 @@ catch (const NanoLexerException& e)
 | `[:cntrl:]`     | Control characters (octal 000–037 and 177 in ASCII) |
 | `[:graph:]`     | Graphical characters: `[:alnum:]` and `[:punct:]` |
 
+Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
+
+> Earlier versions bound `|` tighter than concatenation: `ab|cb` meant `a(b|c)b`. A rule written for that precedence now matches other text, without any error: check the rules that have a sequence on one side of a `|`, and add parentheses where needed.
+
 ---
 
 ## Future developments
