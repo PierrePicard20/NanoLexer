@@ -67,11 +67,11 @@ The assert is the one in the second loop of `generateLexer()`, which links each 
 - `LexerGenerator::addErrorMessage()` / `NanoLexerException::getMessages()`: the error collection contract in default mode.
 
 **Acceptance criteria:**
-- [ ] A new test in `ErrorMngtTestCase`, next to `TestUnresolvedContext`, builds `LexerGenerator("test")` (default mode) with a rule pushing an undefined context, calls `generateLexer()`, and checks that a `NanoLexerException` is thrown whose `getMessages()` equals `{ "Unknown context name : '<name>'" }`.
-- [ ] A second default-mode test combines an unknown pushed context with another generator error (e.g. a declared pushed context without a pop rule) and checks that `getMessages()` contains both messages.
-- [ ] The tests pass in a Debug build (assert enabled).
-- [ ] `ErrorTest.TestUnresolvedContext` (`throwEarly = true`) still passes unchanged.
-- [ ] All existing tests pass.
+- [x] A new test in `ErrorMngtTestCase`, next to `TestUnresolvedContext`, builds `LexerGenerator("test")` (default mode) with a rule pushing an undefined context, calls `generateLexer()`, and checks that a `NanoLexerException` is thrown whose `getMessages()` equals `{ "Unknown context name : '<name>'" }`.
+- [x] A second default-mode test combines an unknown pushed context with another generator error (e.g. a declared pushed context without a pop rule) and checks that `getMessages()` contains both messages.
+- [x] The tests pass in a Debug build (assert enabled).
+- [x] `ErrorTest.TestUnresolvedContext` (`throwEarly = true`) still passes unchanged.
+- [x] All existing tests pass.
 
 **Out of scope:**
 - `nanolex` / `DescriptionReader`: it checks `%push` targets itself and never builds a generator with an unknown context.

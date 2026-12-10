@@ -107,12 +107,12 @@ The context emitter (`State::toCpp` in `LexerBuilder`) calls the pushed context 
 - Generated `State::get()` / `nbRead` (skeleton `lexer_sk/cpp/Lexer.h`): giving back a character means `nbRead--`. Do not change the skeleton for this.
 
 **Acceptance criteria:**
-- [ ] A new `tests/nl/NlFallthroughPush.nl` (listed in `NL_LEXERS`) with the issue's example (`pushes` declared in `%state`) lexes `<@abc;>` as a single lexeme `<@abc;>` and `pushes == 1`. `<@@x;>` is also a single lexeme with `pushes == 1`.
-- [ ] A test lexer for the main context with `\<+ %push Tag` (and `Tag` popping on `\>`): `<<a>` is one lexeme and `Tag` ran. `<<` at end of input is not accepted as that rule. It falls back like a failed push (unknown text, per the unknown recovery).
-- [ ] In the main context, a failed or rolled-back tentative match of a pushing rule never produces that rule's lexeme. Example: rules `\< %push Tag` and `\<\<x`, input `<<y`: rule 1 is not returned for `<` (the lexer falls back to unknown text).
-- [ ] The action of a pushing rule runs only when its pushed context succeeds, on the fallthrough path as on the existing path.
-- [ ] A DFA-structure test (`LexerTestCase` or `DescriptionReaderTestCase`) checks the new `push <Context>` notation for both a transition and a fallthrough, in a pushed context and in the main context.
-- [ ] All existing tests pass. The generated code of the existing lexers (`testgen/`, `tests/nl/`) is unchanged except where a pushing rule's accepting state has outgoing transitions.
+- [x] A new `tests/nl/NlFallthroughPush.nl` (listed in `NL_LEXERS`) with the issue's example (`pushes` declared in `%state`) lexes `<@abc;>` as a single lexeme `<@abc;>` and `pushes == 1`. `<@@x;>` is also a single lexeme with `pushes == 1`.
+- [x] A test lexer for the main context with `\<+ %push Tag` (and `Tag` popping on `\>`): `<<a>` is one lexeme and `Tag` ran. `<<` at end of input is not accepted as that rule. It falls back like a failed push (unknown text, per the unknown recovery).
+- [x] In the main context, a failed or rolled-back tentative match of a pushing rule never produces that rule's lexeme. Example: rules `\< %push Tag` and `\<\<x`, input `<<y`: rule 1 is not returned for `<` (the lexer falls back to unknown text).
+- [x] The action of a pushing rule runs only when its pushed context succeeds, on the fallthrough path as on the existing path.
+- [x] A DFA-structure test (`LexerTestCase` or `DescriptionReaderTestCase`) checks the new `push <Context>` notation for both a transition and a fallthrough, in a pushed context and in the main context.
+- [x] All existing tests pass. The generated code of the existing lexers (`testgen/`, `tests/nl/`) is unchanged except where a pushing rule's accepting state has outgoing transitions.
 
 **Out of scope:**
 - In a pushed context, the debug dump prints `->pop` for a transition into the final state of any rule, including plain rules. Leave that as it is: it is issue [05](05-debug-dump-pop-on-plain-rules.md).

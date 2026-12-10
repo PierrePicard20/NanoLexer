@@ -93,14 +93,14 @@ The cause: the main context is opened by the `LexerGenerator` constructor and is
 - `LexerGenerator::addErrorMessage()` / `NanoLexerException::getMessages()`: the error collection contract in default mode.
 
 **Acceptance criteria:**
-- [ ] A new test in `ErrorMngtTestCase`, next to `TestDuplicateContext`, builds `LexerGenerator("test")` (default mode) with a rule `a` pushing `C`, `newContext("C")` with a pop rule `b`, then `newContext("C")` again with a pop rule `c`, calls `generateLexer()`, and checks that a `NanoLexerException` is thrown whose `getMessages()` equals `{ "Duplicate context name : 'C'" }`.
-- [ ] A second default-mode test declares a context twice where the second declaration has no pop rule, together with another genuine error (e.g. a rule pushing an undeclared context), and checks that `getMessages()` contains exactly the duplicate message and the genuine error, and no `has no pop rule` message for the duplicate.
-- [ ] A `throwEarly` test checks that `newContext("main_context")` throws `Duplicate context name : 'main_context'`.
-- [ ] A default-mode test declares `newContext("main_context")` after a main-context rule, followed by another rule, and checks that `generateLexer()` throws with `getMessages()` equal to `{ "Duplicate context name : 'main_context'" }`.
-- [ ] A default-mode test checks that a rule pushing `main_context` still yields exactly `{ "Unknown context name : 'main_context'" }`.
-- [ ] The tests pass in a Debug build (asserts enabled).
-- [ ] `ErrorTest.TestDuplicateContext` (`throwEarly = true`) still passes unchanged.
-- [ ] All existing tests pass.
+- [x] A new test in `ErrorMngtTestCase`, next to `TestDuplicateContext`, builds `LexerGenerator("test")` (default mode) with a rule `a` pushing `C`, `newContext("C")` with a pop rule `b`, then `newContext("C")` again with a pop rule `c`, calls `generateLexer()`, and checks that a `NanoLexerException` is thrown whose `getMessages()` equals `{ "Duplicate context name : 'C'" }`.
+- [x] A second default-mode test declares a context twice where the second declaration has no pop rule, together with another genuine error (e.g. a rule pushing an undeclared context), and checks that `getMessages()` contains exactly the duplicate message and the genuine error, and no `has no pop rule` message for the duplicate.
+- [x] A `throwEarly` test checks that `newContext("main_context")` throws `Duplicate context name : 'main_context'`.
+- [x] A default-mode test declares `newContext("main_context")` after a main-context rule, followed by another rule, and checks that `generateLexer()` throws with `getMessages()` equal to `{ "Duplicate context name : 'main_context'" }`.
+- [x] A default-mode test checks that a rule pushing `main_context` still yields exactly `{ "Unknown context name : 'main_context'" }`.
+- [x] The tests pass in a Debug build (asserts enabled).
+- [x] `ErrorTest.TestDuplicateContext` (`throwEarly = true`) still passes unchanged.
+- [x] All existing tests pass.
 
 **Out of scope:**
 - `nanolex` / `DescriptionReader`: it rejects a duplicate `%context` itself and never builds a generator with a duplicate context.

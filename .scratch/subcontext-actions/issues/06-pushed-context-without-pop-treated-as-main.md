@@ -63,11 +63,11 @@ If the context really is handled as the main context, the impact is not limited 
 - `DescriptionReader` validation pass over `contexts` (the one that emits "no rule in %context" and "%pop not allowed in the main context").
 
 **Acceptance criteria:**
-- [ ] A new `ErrorTest` (in `ErrorMngtTestCase`) builds a generator with `throwEarly`, a main-context rule pushing `C`, and a context `C` with one rule and no pop action; `generateLexer()` throws with the new message naming `C`.
-- [ ] A new reader test (`DescriptionReaderTestCase`) reads a description with `%context C` containing rules but no `%pop` rule and gets exactly one error, at the line of `%context C`, with the new message.
-- [ ] A `%context` with no rule at all still produces only the existing "no rule in %context" error.
-- [ ] Contexts that do have a pop rule are unaffected: every existing test passes, and the generated headers under `<build>/tests/generated/` are byte-for-byte unchanged.
-- [ ] No code in `LexerBuilder` decides "main context" from the size or emptiness of the pop set (grep for `pops.size() == 0` / `m_pops.size() == 0` finds nothing used for that purpose).
+- [x] A new `ErrorTest` (in `ErrorMngtTestCase`) builds a generator with `throwEarly`, a main-context rule pushing `C`, and a context `C` with one rule and no pop action; `generateLexer()` throws with the new message naming `C`.
+- [x] A new reader test (`DescriptionReaderTestCase`) reads a description with `%context C` containing rules but no `%pop` rule and gets exactly one error, at the line of `%context C`, with the new message.
+- [x] A `%context` with no rule at all still produces only the existing "no rule in %context" error.
+- [x] Contexts that do have a pop rule are unaffected: every existing test passes, and the generated headers under `<build>/tests/generated/` are byte-for-byte unchanged.
+- [x] No code in `LexerBuilder` decides "main context" from the size or emptiness of the pop set (grep for `pops.size() == 0` / `m_pops.size() == 0` finds nothing used for that purpose).
 
 **Out of scope:**
 - A non-main context that is never pushed by any rule (dead context): separate question, not handled here.
