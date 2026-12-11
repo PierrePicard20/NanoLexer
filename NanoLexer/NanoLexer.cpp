@@ -468,10 +468,10 @@ namespace NanoLexer
 		variables.emplace_back("$(LexCases)", onMatch.str());
 		// recovery after unknown text in the main context, in lex()
 		if (unknownRecovery == UnknownRecovery::SkipOneChar)
-			variables.emplace_back("$(UnknownRecovery)", "                    current = saved;    // the effects of the attempt are undone\n"
-				"                    current.nbRead = 1; // the unknown lexeme is its first character");
+			variables.emplace_back("$(UnknownRecovery)", "                    current = _nl_saved;    // the effects of the attempt are undone\n"
+				"                    current._nl_nbRead = 1; // the unknown lexeme is its first character");
 		else
-			variables.emplace_back("$(UnknownRecovery)", "                    saved = current;    // the unknown lexeme is the text read by the attempt");
+			variables.emplace_back("$(UnknownRecovery)", "                    _nl_saved = current;    // the unknown lexeme is the text read by the attempt");
 
 		variables.emplace_back("$(Declarations)", declarations);
 		variables.emplace_back("$(LexerContextsMethods)", source);

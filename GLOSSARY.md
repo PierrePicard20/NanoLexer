@@ -30,6 +30,9 @@
 
 **Rollback**: returning to the last accept of the main context when it read further without a longer match, by restoring the saved lexer state. A pushing rule is accepted only once its pushed context has returned successfully: a match of it whose push has not run is never an accept, so a rollback never returns to it. When the push fails, the lexer does not fall back to a lower-priority rule matching the same text: as for any rule, only the highest-priority rule matching a given text can be accepted.
 
-**Reserved word**: a name used by the generated lexer (e.g. `nbRead`, `get`, context method names) that description code should not use. nanolex warns when it finds one; the library does not check.
+**Internal name**: a name of the generated lexer that is not part of its API, such as its position in the input, the methods running the actions and the context methods. Every internal name starts with the reserved prefix `_nl_` (context methods: `_nl_ctx_<context name>`), so that description code cannot collide with one by accident.
+_Avoid_: reserved word
+
+**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.

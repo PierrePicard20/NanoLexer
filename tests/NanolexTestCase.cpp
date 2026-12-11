@@ -16,7 +16,10 @@
 #include <NlBackToStartLexer.h>
 #include <NlAlternationLexer.h>
 #include <NlNegatedClassInSetLexer.h>
+#include <NlInternalNamesLexer.h>
+#include "DescriptionReader.h"
 #include "checkLexemes.h"
+#include <algorithm>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
@@ -35,16 +38,18 @@ namespace
         return text.str();
     }
 
-    // Runs the nanolex CLI on 'description' (written as <dir>/<name>.nl) with the output in 'dir'; 'stderrText'
-    // receives what it prints on stderr. Returns its exit code.
-    int runNanolex(const std::filesystem::path& dir, const std::string& name, const std::string& description, std::string& stderrText)
+    // Runs the nanolex CLI on 'description' (written as <dir>/<name>.nl) with the output in 'dir', and the options
+    // 'before' and 'after' the input file; 'stderrText' receives what it prints on stderr. Returns its exit code.
+    int runNanolex(const std::filesystem::path& dir, const std::string& name, const std::string& description, std::string& stderrText,
+                   const std::string& before = "", const std::string& after = "")
     {
         std::filesystem::remove_all(dir);
         std::filesystem::create_directories(dir);
         auto nlFile = dir / (name + ".nl");
         std::ofstream(nlFile, std::ios::binary) << description;
         auto errFile = dir / "stderr.txt";
-        std::string command = "\"" NANOLEX_EXE "\" \"" + nlFile.string() + "\" -o \"" + dir.string() + "\" 2> \"" + errFile.string() + "\"";
+        std::string command = "\"" NANOLEX_EXE "\" " + before + " \"" + nlFile.string() + "\" -o \"" + dir.string() + "\" " + after
+                              + " 2> \"" + errFile.string() + "\"";
 #ifdef _WIN32
         command = "\"" + command + "\"";    // cmd /c strips the outer quotes
 #endif
@@ -308,6 +313,74 @@ TEST(NanolexTest, CliPrintsWarningsAndSucceeds) {
     std::filesystem::remove_all(dir);
 }
 
+namespace
+{
+    // unique folder, so that parallel runs do not collide
+    std::filesystem::path uniqueTempDir(const std::string& prefix)
+    {
+        return std::filesystem::temp_directory_path() / (prefix + std::to_string(std::random_device{}()) + "_"
+                                                         + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    }
+
+    const std::string descriptionWithWarning = "%%\na %push C\n%context C\nb %pop { return; }\n";
+}
+
+// With -Werror, a warning makes nanolex print it, then a line saying that warnings are treated as errors, write no file
+// and exit with 1; -Werror is accepted before and after the input file.
+TEST(NanolexTest, CliWithWerrorFailsOnWarning) {
+    for (bool optionFirst : { true, false })
+    {
+        auto dir = uniqueTempDir("nanolex_cli_werror_");
+        std::string stderrText;
+        int status = runNanolex(dir, "NlCliWerror", descriptionWithWarning, stderrText, optionFirst ? "-Werror" : "", optionFirst ? "" : "-Werror");
+        ASSERT_EQ(1, status) << stderrText;
+        stderrText.erase(std::remove(stderrText.begin(), stderrText.end(), '\r'), stderrText.end());   // stderr is in text mode
+        auto nlFile = (dir / "NlCliWerror.nl").string();
+        auto expected = nlFile + "(4): warning: action on a rule of %context 'C' contains 'return'; only main-context actions return a value\n"
+                        + nlFile + ": warnings treated as errors (-Werror)\n";
+        ASSERT_EQ(expected, stderrText);
+        std::vector<std::string> files;
+        for (const auto& entry : std::filesystem::directory_iterator(dir))
+            files.push_back(entry.path().filename().string());
+        std::sort(files.begin(), files.end());
+        ASSERT_EQ((std::vector<std::string>{ "NlCliWerror.nl", "stderr.txt" }), files);     // only the files of the test
+        std::filesystem::remove_all(dir);
+    }
+}
+
+// With -Werror and no warning, nanolex generates the lexer as without the option.
+TEST(NanolexTest, CliWithWerrorGeneratesWithoutWarning) {
+    auto dir = uniqueTempDir("nanolex_cli_werror_ok_");
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliWerrorOk", "%%\na %push C\n%context C\nb %pop { x++; }\n", stderrText, "", "-Werror");
+    ASSERT_EQ(0, status) << stderrText;
+    ASSERT_EQ("", stderrText);
+    ASSERT_TRUE(std::filesystem::exists(dir / "NlCliWerrorOkLexer.h"));
+    std::filesystem::remove_all(dir);
+}
+
+// With -Werror and errors, the output is unchanged: no 'warnings treated as errors' line.
+TEST(NanolexTest, CliWithWerrorAndErrorsReportsOnlyErrorsAndWarnings) {
+    auto dir = uniqueTempDir("nanolex_cli_werror_err_");
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliWerrorErr", descriptionWithWarning + "c %push D\n", stderrText, "-Werror");
+    ASSERT_EQ(1, status) << stderrText;
+    ASSERT_NE(std::string::npos, stderrText.find("unknown context 'D' in %push")) << stderrText;
+    ASSERT_NE(std::string::npos, stderrText.find("warning: action on a rule of %context 'C'")) << stderrText;
+    ASSERT_EQ(std::string::npos, stderrText.find("-Werror")) << stderrText;
+    std::filesystem::remove_all(dir);
+}
+
+// The usage line shows -Werror.
+TEST(NanolexTest, CliUsageMentionsWerror) {
+    auto dir = uniqueTempDir("nanolex_cli_usage_");
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliUsage", descriptionWithWarning, stderrText, "-Wbad");
+    ASSERT_EQ(2, status) << stderrText;
+    ASSERT_NE(std::string::npos, stderrText.find("[-Werror]")) << stderrText;
+    std::filesystem::remove_all(dir);
+}
+
 // NlNames.nl: a rule named with %name has the enum element 'name_' (C++ keywords included); an unnamed rule whose pattern is
 // made only of letters is named after its pattern; any other unnamed rule keeps '_lexeme_N_'.
 TEST(NanolexTest, RulesAreNamedByNameCommandOrByLettersOnlyPattern) {
@@ -351,4 +424,38 @@ TEST(NanolexTest, NegatedClassInCharacterSet) {
     std::vector<Token<L>> expectedLexemes = { {L::other_, "a+ a-"}, {L::word_, "bc"}, {L::other_, "a."},
         {L::word_, "xyz"}, {L::other_, "\xff"} };
     checkLexemes<Lexer, L>("a+ a-bca.xyz\xff", expectedLexemes);
+}
+
+// NlInternalNames.nl: description code may use the names that were internal names of the generated lexer before the _nl_
+// prefix (a %state member 'c', 'get', 'start', a member named like a context, a context named 'get', labels 'state0' and
+// 'fail' in context actions): the lexer compiles and the user data are the ones the actions modify.
+TEST(NanolexTest, FormerInternalNamesAreUsableByDescriptionCode) {
+    using Lexer = NlInternalNamesLexer<std::string>;
+    using L = Lexer::Lexeme;
+    std::string text("ab /* x * y */ \"cd\" e /**/ \"\"");
+    Lexer lexer(text);
+    std::vector<L> lexemes;
+    for (auto lexeme = lexer.lex(); lexeme != L::eof_; lexeme = lexer.lex())
+        lexemes.push_back(lexeme);
+    ASSERT_EQ((std::vector<L>{ L::_lexeme_1_, L::_lexeme_3_, L::_lexeme_4_, L::_lexeme_1_, L::_lexeme_3_, L::_lexeme_4_ }), lexemes);
+    ASSERT_EQ(2, lexer.getWords());
+    ASSERT_EQ(3, lexer.getParts());     // " x ", "* " and "y " in the first comment
+    ASSERT_EQ(2, lexer.getComments());
+    ASSERT_EQ(2, lexer.getStrings());
+    ASSERT_EQ(3, lexer.getLabels());    // "cd", then the two closing quotes
+}
+
+// The description files of the tests build without warnings: they use no internal name of the generated lexer.
+TEST(NanolexTest, TestDescriptionsHaveNoWarnings) {
+    int count = 0;
+    for (const auto& entry : std::filesystem::directory_iterator(NL_DIR))
+    {
+        if (entry.path().extension() != ".nl")
+            continue;
+        auto description = readDescription(readText(entry.path()), entry.path().filename().string());
+        ASSERT_EQ(std::vector<std::string>{}, description.errors) << entry.path();
+        ASSERT_EQ(std::vector<std::string>{}, description.warnings) << entry.path();
+        count++;
+    }
+    ASSERT_LT(0, count);
 }

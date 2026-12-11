@@ -31,12 +31,12 @@ namespace NanoLexer
 namespace NanoLexer
 {
     // The lexer reads a whole string, given to the constructor. The string is not copied: it must outlive the lexer.
-    template <BasicString String>
+    template <BasicString _nl_String>
     class $(LexerName)Lexer
     {
     public:
-        using CharT = typename String::value_type;
-        using Traits = typename String::traits_type;
+        using CharT = typename _nl_String::value_type;
+        using Traits = typename _nl_String::traits_type;
 
 		enum class Lexeme
 		{
@@ -47,47 +47,49 @@ namespace NanoLexer
 
     private:
         // Lexer state: the length read in the current lexeme and the user data. Every action runs as a member of
-        // State. The lexer keeps two states: 'current', and 'saved', copied at each accept of the main context and
-        // restored on rollback. State must stay copy-assignable: copying the user data is the lexer author's
+        // _nl_State. The lexer keeps two states: 'current', and '_nl_saved', copied at each accept of the main context
+        // and restored on rollback. _nl_State must stay copy-assignable: copying the user data is the lexer author's
         // responsibility.
-        struct State
+        // Every internal name of the lexer starts with _nl_, so that description code cannot clash with it by accident.
+        // 'current' is part of the lexer API: the user code section reaches the lexer state through it.
+        struct _nl_State
         {
-            $(LexerName)Lexer* lexer;
-            int nbRead = 0;
+            $(LexerName)Lexer* _nl_lexer;
+            int _nl_nbRead = 0;
 
-            explicit State($(LexerName)Lexer* l) : lexer{ l } {}
+            explicit _nl_State($(LexerName)Lexer* l) : _nl_lexer{ l } {}
 
             // Returns the character at the current position, or Traits::eof() at the end of the input.
-            int get()
+            int _nl_get()
             {
-                if (lexer->start + nbRead == lexer->end)
+                if (_nl_lexer->_nl_start + _nl_nbRead == _nl_lexer->_nl_end)
                     return (int)Traits::eof();
-                return (int)Traits::to_int_type(lexer->start[nbRead++]);
+                return (int)Traits::to_int_type(_nl_lexer->_nl_start[_nl_nbRead++]);
             }
 
-            inline std::basic_string_view<CharT, Traits> getMatchString() const { return lexer->getMatchString(); }
-            inline int getMatchLength() const { return lexer->getMatchLength(); }
-            inline Lexeme getAcceptedLexeme() const { return lexer->getAcceptedLexeme(); }
+            inline std::basic_string_view<CharT, Traits> getMatchString() const { return _nl_lexer->getMatchString(); }
+            inline int getMatchLength() const { return _nl_lexer->getMatchLength(); }
+            inline Lexeme getAcceptedLexeme() const { return _nl_lexer->getAcceptedLexeme(); }
 
             // True when the main context has accepted a lexeme in the current attempt.
-            inline bool lexemeFound() const { return lexer->accepted != Lexeme::unknown_; }
+            inline bool _nl_lexemeFound() const { return _nl_lexer->_nl_accepted != Lexeme::unknown_; }
 
 $(StateMembers)
 
-            void onCreate()
+            void _nl_onCreate()
             {
 $(OnCreate)
             }
 
-            void onStartLex()
+            void _nl_onStartLex()
             {
 $(OnStartLex)
             }
 
             // Action of the main-context lexeme accepted: a value to return from lex(), or nothing for an ignored lexeme.
-            std::optional<$(ReturnType)> onMatch()
+            std::optional<$(ReturnType)> _nl_onMatch()
             {
-                switch (lexer->accepted)
+                switch (_nl_lexer->_nl_accepted)
                 {
 $(LexCases)
                 }
@@ -98,11 +100,11 @@ $(LexerContextsMethods)
         };
 
     public:
-        $(LexerName)Lexer(const String& in)
-            :start{ in.cbegin() }, end{ in.cend() }, current{ this }, saved{ this }
+        $(LexerName)Lexer(const _nl_String& in)
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, current{ this }, _nl_saved{ this }
 		{
-            accepted = Lexeme::unknown_;
-            current.onCreate();
+            _nl_accepted = Lexeme::unknown_;
+            current._nl_onCreate();
 		}
 
         // The states point to their lexer: it cannot be copied.
@@ -110,32 +112,32 @@ $(LexerContextsMethods)
         $(LexerName)Lexer& operator=(const $(LexerName)Lexer&) = delete;
 
         // Text of the current lexeme read so far, valid as long as the input string is.
-        inline std::basic_string_view<CharT, Traits> getMatchString() const {return std::basic_string_view<CharT, Traits>(start, start + current.nbRead);}
-        inline Lexeme getAcceptedLexeme() const {return accepted;}
-        inline int getMatchLength() const {return current.nbRead;}
+        inline std::basic_string_view<CharT, Traits> getMatchString() const {return std::basic_string_view<CharT, Traits>(_nl_start, _nl_start + current._nl_nbRead);}
+        inline Lexeme getAcceptedLexeme() const {return _nl_accepted;}
+        inline int getMatchLength() const {return current._nl_nbRead;}
 
         $(ReturnType) lex()
         {
             while (true)
             {
                 // the previous lexeme stays readable by getMatchString() until the next call
-                start += current.nbRead;
-                current.nbRead = 0;
-                current.onStartLex();
-                accepted = Lexeme::unknown_;
-                saved = current;
-                if (current.main_context())
+                _nl_start += current._nl_nbRead;
+                current._nl_nbRead = 0;
+                current._nl_onStartLex();
+                _nl_accepted = Lexeme::unknown_;
+                _nl_saved = current;
+                if (current._nl_main())
                 {
-                    if (current.nbRead > saved.nbRead)
-                        current = saved;    // rollback to the last accept
+                    if (current._nl_nbRead > _nl_saved._nl_nbRead)
+                        current = _nl_saved;    // rollback to the last accept
                 }
                 else
                 {
                     // unknown text
 $(UnknownRecovery)
                 }
-                if (auto result = current.onMatch())
-                    return std::move(*result);
+                if (auto _nl_result = current._nl_onMatch())
+                    return std::move(*_nl_result);
             }
         }
 
@@ -169,17 +171,17 @@ $(ProtectedMembers)
     private:
 $(PrivateMembers)
 
-        typename String::const_iterator start;   // beginning of the current lexeme
-        typename String::const_iterator end;     // end of the input
-        Lexeme          accepted;
-        State           current;
-        State           saved;
+        typename _nl_String::const_iterator _nl_start;   // beginning of the current lexeme
+        typename _nl_String::const_iterator _nl_end;     // end of the input
+        Lexeme          _nl_accepted;
+        _nl_State       current;
+        _nl_State       _nl_saved;
 
         // Called from the main context only.
-        void accept(Lexeme l)
+        void _nl_accept(Lexeme l)
         {
-            accepted = l;
-            saved = current;
+            _nl_accepted = l;
+            _nl_saved = current;
         }
 
     public:

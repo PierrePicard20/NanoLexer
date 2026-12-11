@@ -68,6 +68,8 @@ namespace RegularExpression
         inline const std::vector<std::unique_ptr<State>>& getStates() const { return m_states; }
         inline int getLexemeCount() const { return m_lexemeCount; }
         inline const std::string& getName() const { return m_name; }
+        // Name of the method of the context in the generated lexer: an internal name, with the _nl_ prefix (ADR 0002).
+        inline std::string getMethodName() const { return m_isMain ? "_nl_main" : "_nl_ctx_" + m_name; }
         inline void addPushContext(int idLex, LexerContext* ctx) { m_mapPush.emplace(idLex, ctx); }
 
         void setExpRegList(const std::vector<BaseLexerTreeNode*>& list);

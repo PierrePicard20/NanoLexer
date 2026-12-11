@@ -234,24 +234,25 @@ namespace NanoLexer
 			return false;
 		}
 
-		// Positions of the first occurrence of each word of 'words' found in 'code' as a whole identifier, sorted by
-		// position. Comments and string literals are not skipped.
-		std::vector<TextAt> findWords(const std::string& code, const std::vector<std::string>& words)
+		// Prefix of the internal names of the generated lexer (ADR 0002): description code is not expected to use it.
+		const std::string internalPrefix = "_nl_";
+
+		// First occurrence of each distinct identifier starting with internalPrefix in 'code' (the prefix not preceded by
+		// an identifier character), sorted by position. Comments and string literals are not skipped.
+		std::vector<TextAt> findInternalNames(const std::string& code)
 		{
 			std::vector<TextAt> found;
-			for (const auto& word : words)
+			for (auto pos = code.find(internalPrefix); pos != std::string::npos; pos = code.find(internalPrefix, pos + 1))
 			{
-				for (auto pos = code.find(word); pos != std::string::npos; pos = code.find(word, pos + 1))
-				{
-					auto end = pos + word.size();
-					if ((pos == 0 || !isIdentifierChar(code[pos - 1])) && (end == code.size() || !isIdentifierChar(code[end])))
-					{
-						found.push_back({ pos, word });
-						break;
-					}
-				}
+				if (pos > 0 && isIdentifierChar(code[pos - 1]))
+					continue;
+				auto end = pos + internalPrefix.size();
+				while (end < code.size() && isIdentifierChar(code[end]))
+					end++;
+				auto name = code.substr(pos, end - pos);
+				if (std::none_of(found.begin(), found.end(), [&](const TextAt& t) { return t.text == name; }))
+					found.push_back({ pos, name });
 			}
-			std::sort(found.begin(), found.end(), [](const TextAt& a, const TextAt& b) { return a.offset < b.offset; });
 			return found;
 		}
 
@@ -591,26 +592,20 @@ namespace NanoLexer
 		std::vector<LocatedError> warnings;
 		const std::string returnWarningSuffix = " contains 'return'; only main-context actions return a value";
 
-		// Names used by the generated lexer, that description code should not use: the members of its state, the
-		// methods running the actions, and in the user code section (lexer-side code) the states themselves.
-		std::vector<std::string> reservedWords{ "nbRead", "lexer", "get", "main_context", "onMatch", "onStartLex", "onCreate", "lexemeFound" };
-		for (const auto& context : contexts)
-			if (context.line && context.valid && std::find(reservedWords.begin(), reservedWords.end(), context.name) == reservedWords.end())
-				reservedWords.push_back(context.name);
-		auto userCodeReservedWords = reservedWords;
-		userCodeReservedWords.insert(userCodeReservedWords.end(), { "current", "saved" });
-		auto reservedWarning = [](const std::string& word) { return "'" + word + "' is a reserved word"; };
+		// Description code that uses an internal name of the generated lexer (prefix _nl_) warns: such a use stays
+		// possible on purpose (e.g. _nl_get() to read ahead), but it is never needed.
+		auto internalNameWarning = [](const std::string& name) { return "'" + name + "' uses the prefix '" + internalPrefix + "' reserved for the generated lexer"; };
 		// an action warns at the line of its rule
 		auto checkAction = [&](int line, const std::string& code) {
-			for (const auto& word : findWords(code, reservedWords))
-				warnings.push_back({ line, reservedWarning(word.text) });
+			for (const auto& name : findInternalNames(code))
+				warnings.push_back({ line, internalNameWarning(name.text) });
 		};
-		// other code warns at the line of each word
-		auto checkCode = [&](const TextAt& code, const std::vector<std::string>& words) {
-			for (const auto& word : findWords(code.text, words))
+		// other code warns at the line of each name
+		auto checkCode = [&](const TextAt& code) {
+			for (const auto& name : findInternalNames(code.text))
 			{
-				auto index = std::upper_bound(lineStarts.begin(), lineStarts.end(), code.offset + word.offset) - lineStarts.begin() - 1;
-				warnings.push_back({ lines[index].number, reservedWarning(word.text) });
+				auto index = std::upper_bound(lineStarts.begin(), lineStarts.end(), code.offset + name.offset) - lineStarts.begin() - 1;
+				warnings.push_back({ lines[index].number, internalNameWarning(name.text) });
 			}
 		};
 		if (defaultLine)
@@ -618,8 +613,8 @@ namespace NanoLexer
 		if (eofLine)
 			checkAction(eofLine, eofAction);
 		for (const auto& block : stateBlocks)
-			checkCode(block, reservedWords);
-		checkCode({ userCodeOffset, userCode }, userCodeReservedWords);
+			checkCode(block);
+		checkCode({ userCodeOffset, userCode });
 
 		for (const auto& context : contexts)
 		{

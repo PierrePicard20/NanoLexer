@@ -225,24 +225,24 @@ namespace RegularExpression
         {
             if (isMainContext)
             {
-                scode << "if (" << iterCtx->second->getName() << "()){ lexer->accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
+                scode << "if (" << iterCtx->second->getMethodName() << "()){ _nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
                 if (withOnFailure)
-                    scode << "{if (lexemeFound()) return true; goto fail;}";
+                    scode << "{if (_nl_lexemeFound()) return true; goto _nl_fail;}";
                 else
-                    scode << " return lexemeFound();";
+                    scode << " return _nl_lexemeFound();";
             }
             else
             {
                 // the action of the pushing rule runs only once the pushed context has returned successfully
                 if (onMatch.empty())
-                    scode << "if (" << iterCtx->second->getName() << "()) goto state0; else " << (withOnFailure ? " goto fail;" : " return false;");
+                    scode << "if (" << iterCtx->second->getMethodName() << "()) goto _nl_state0; else " << (withOnFailure ? " goto _nl_fail;" : " return false;");
                 else
-                    scode << "if (" << iterCtx->second->getName() << "()){" << onMatch << "goto state0;} else " << (withOnFailure ? " goto fail;" : " return false;");
+                    scode << "if (" << iterCtx->second->getMethodName() << "()){" << onMatch << "goto _nl_state0;} else " << (withOnFailure ? " goto _nl_fail;" : " return false;");
             }
         }
         else if (isMainContext)
         {
-            scode << "lexer->accept((Lexeme)" << nextState->getIdLexAccepted() << ");" << " return true;";
+            scode << "_nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << ");" << " return true;";
         }
         else if (mustReturn)
         {
@@ -255,9 +255,9 @@ namespace RegularExpression
         {
             // c is the last character of the match: the next match starts with the next character
             if (onMatch.empty())
-                scode << "goto state0;";
+                scode << "goto _nl_state0;";
             else
-                scode << "{" << onMatch << "goto state0;}";
+                scode << "{" << onMatch << "goto _nl_state0;}";
         }
     }
 
@@ -275,9 +275,9 @@ namespace RegularExpression
         {
             if (isReferenced() || withState0)
             {
-                INDENT; scode << "int c;" << std::endl;
+                INDENT; scode << "int _nl_c;" << std::endl;
                 indent--;
-                INDENT; scode << "state0:" << std::endl;
+                INDENT; scode << "_nl_state0:" << std::endl;
                 indent++;
             }
             else
@@ -286,32 +286,32 @@ namespace RegularExpression
         else if (isReferenced())
         {
             indent--;
-            INDENT; scode << "state" << GetId() << ":" << std::endl;
+            INDENT; scode << "_nl_state" << GetId() << ":" << std::endl;
             indent++;
         }
         // a pushing rule is accepted only once its pushed context has returned successfully: its tentative match is not
         // an accept point
         if ((getIdLexAccepted() >= 0) && isMainContext && (pushCtx.find(getIdLexAccepted()) == pushCtx.end()))
         {
-            INDENT; scode << "lexer->accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
+            INDENT; scode << "_nl_lexer->_nl_accept((Lexeme)" << getIdLexAccepted() << ");" << std::endl;
         }
         INDENT; if (declareC) scode << "int ";
         if (isMainContext)
         {
-            scode << "c = get(); if (c==Traits::eof()) goto eof;" << std::endl;
+            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;" << std::endl;
         }
         else
         {
-            scode << "c = get(); if (c==Traits::eof())" << (withOnFailure?" goto fail;":" return false;") << std::endl;
+            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof())" << (withOnFailure?" goto _nl_fail;":" return false;") << std::endl;
         }
         if ((GetId() == 0) && !isMainContext && withNoread)
         {
             indent--;
-            INDENT; scode << "state0_noread:" << std::endl; indent++;
+            INDENT; scode << "_nl_state0_noread:" << std::endl; indent++;
         }
         auto printTarget = [&](const State* nextState) {
             if (nextState->getTransitions().size())
-                scode << "goto state" << nextState->GetId() << ";" << std::endl;
+                scode << "goto _nl_state" << nextState->GetId() << ";" << std::endl;
             else if (nextState->getIdLexAccepted() >= 0)
             {
                 printAction(isMainContext, scode, nextState, pops, pushCtx, id2OnMatchCode, withOnFailure);
@@ -329,7 +329,7 @@ namespace RegularExpression
                 if (singleCharCount == 0)
                 {
                     INDENT;
-                    scode << "switch (c){" << std::endl;
+                    scode << "switch (_nl_c){" << std::endl;
                 }
                 INDENT;
                 for (const auto& interval : intervalsOf(set))
@@ -345,7 +345,7 @@ namespace RegularExpression
                 }
                 INDENT;
                 if (set != WholeSet::get())
-                    scode << "if (" << set->toCpp("c", false) << ") ";
+                    scode << "if (" << set->toCpp("_nl_c", false) << ") ";
                 printTarget(nextState);
                 otherSetCount++;
             }
@@ -357,7 +357,7 @@ namespace RegularExpression
         if ((getIdLexAccepted() >= 0) && (pushCtx.find(getIdLexAccepted()) != pushCtx.end()))
         {
             // c is not part of the match: it is given back to the pushed context
-            INDENT; scode << "nbRead--; ";
+            INDENT; scode << "_nl_nbRead--; ";
             printAction(isMainContext, scode, this, pops, pushCtx, id2OnMatchCode, withOnFailure);
             scode << std::endl;
         }
@@ -381,27 +381,27 @@ namespace RegularExpression
             {
                 if (onMatch.empty())
                 {
-                    INDENT; scode << "goto " << ((GetId() == 0) ? "state0;" : "state0_noread;") << std::endl;
+                    INDENT; scode << "goto " << ((GetId() == 0) ? "_nl_state0;" : "_nl_state0_noread;") << std::endl;
                 }
                 else
                 {
-                    INDENT; scode << "{" << onMatch <<  "goto " << ((GetId() == 0) ? "state0;" : "state0_noread;") << "}" << std::endl;
+                    INDENT; scode << "{" << onMatch <<  "goto " << ((GetId() == 0) ? "_nl_state0;" : "_nl_state0_noread;") << "}" << std::endl;
                 }
             }
         }
         else if (!isMainContext)
         {
-            INDENT; scode << (withOnFailure ? "goto fail;" : "return false;") << std::endl;
+            INDENT; scode << (withOnFailure ? "goto _nl_fail;" : "return false;") << std::endl;
         }
         else
         {
             if (withOnFailure)
             {
-                INDENT; scode << "if (lexemeFound()) return true; goto fail;" << std::endl;
+                INDENT; scode << "if (_nl_lexemeFound()) return true; goto _nl_fail;" << std::endl;
             }
             else
             {
-                INDENT; scode << "return lexemeFound();" << std::endl;
+                INDENT; scode << "return _nl_lexemeFound();" << std::endl;
             }
         }
         return scode.str();
@@ -700,7 +700,7 @@ namespace RegularExpression
         int indent = 1;
 
         INDENT;
-        scode << "void " << m_name << "();" << std::endl;
+        scode << "void " << getMethodName() << "();" << std::endl;
         return scode.str();
     }
 
@@ -737,7 +737,7 @@ namespace RegularExpression
             }
         }
 
-        INDENT; scode << "bool " << m_name << "(){" << std::endl; indent++;
+        INDENT; scode << "bool " << getMethodName() << "(){" << std::endl; indent++;
         for (const auto& state : getStates())
         {
             if (state->getTransitions().size())
@@ -749,30 +749,30 @@ namespace RegularExpression
         indent--;
         if (isMainContext)
         {
-            INDENT; scode << "eof:" << std::endl;
+            INDENT; scode << "_nl_eof:" << std::endl;
             indent++;
-            INDENT; scode << "if (nbRead==0){" << std::endl;
+            INDENT; scode << "if (_nl_nbRead==0){" << std::endl;
             indent++;
-            INDENT; scode << "lexer->accept(Lexeme::eof_);" << std::endl;
+            INDENT; scode << "_nl_lexer->_nl_accept(Lexeme::eof_);" << std::endl;
             INDENT; scode << "return true;" << std::endl;
             indent--;
             INDENT; scode << "}" << std::endl;
             if (onFailure.size())
             {
-                INDENT; scode << "if (lexemeFound())" << std::endl;
+                INDENT; scode << "if (_nl_lexemeFound())" << std::endl;
                 indent++;
                 INDENT; scode << "return true;" << std::endl;
                 indent--;
             }
             else
             {
-                INDENT; scode << "return lexemeFound();" << std::endl;
+                INDENT; scode << "return _nl_lexemeFound();" << std::endl;
             }
             indent--;
         }
         if (onFailure.size())
         {
-            INDENT; scode << "fail:" << std::endl;
+            INDENT; scode << "_nl_fail:" << std::endl;
             indent++;
             INDENT; scode << onFailure << std::endl;
             INDENT; scode << "return false;" << std::endl;

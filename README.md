@@ -104,58 +104,60 @@ catch (const NanoLexerException& e)
 
 ```cpp
     // [...]
-    struct State
+    struct _nl_State
     {
         // [...]
-        bool main_context(){
-            int c = get(); if (c==Traits::eof()) goto eof;
-            switch (c){
-            case ')': lexer->accept((Lexeme)8); return true;
-            case '(': lexer->accept((Lexeme)7); return true;
-            case '/': lexer->accept((Lexeme)6); return true;
-            case '*': lexer->accept((Lexeme)5); return true;
-            case '-': lexer->accept((Lexeme)4); return true;
-            case '+': lexer->accept((Lexeme)3); return true;
+        bool _nl_main(){
+            int _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            switch (_nl_c){
+            case '\t': case ' ': goto _nl_state1;
+            case '(': _nl_lexer->_nl_accept((Lexeme)7); return true;
+            case ')': _nl_lexer->_nl_accept((Lexeme)8); return true;
+            case '*': _nl_lexer->_nl_accept((Lexeme)5); return true;
+            case '+': _nl_lexer->_nl_accept((Lexeme)3); return true;
+            case '-': _nl_lexer->_nl_accept((Lexeme)4); return true;
+            case '/': _nl_lexer->_nl_accept((Lexeme)6); return true;
             default:
-            if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) goto state7;
-            if ((c>='0'&&c<='9')) goto state8;
-            if ((c=='\t')||(c==' ')) goto state9;
+            if (_nl_c>='/'&&_nl_c<='9') goto _nl_state2;
+            if ((_nl_c>='A'&&_nl_c<='Z')||(_nl_c>='a'&&_nl_c<='z')) goto _nl_state3;
             }
-            return (lexer->accepted!=Lexeme::unknown_);
-        state7:
-            lexer->accept((Lexeme)1);
-            c = get(); if (c==Traits::eof()) goto eof;
-            if ((c>='A'&&c<='Z')||(c>='a'&&c<='z')) goto state7;
-            return true;
-        state8:
-            lexer->accept((Lexeme)2);
-            c = get(); if (c==Traits::eof()) goto eof;
-            switch (c){
-            case '.': goto state10;
-            default:
-            if ((c>='0'&&c<='9')) goto state8;
+            return _nl_lexemeFound();
+        _nl_state1:
+            _nl_lexer->_nl_accept((Lexeme)9);
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            switch (_nl_c){
+            case '\t': case ' ': goto _nl_state1;
             }
             return true;
-        state9:
-            lexer->accept((Lexeme)9);
-            c = get(); if (c==Traits::eof()) goto eof;
-            if ((c=='\t')||(c==' ')) goto state9;
+        _nl_state2:
+            _nl_lexer->_nl_accept((Lexeme)2);
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            switch (_nl_c){
+            case '.': goto _nl_state4;
+            default:
+            if (_nl_c>='0'&&_nl_c<='9') goto _nl_state2;
+            }
             return true;
-        state10:
-            c = get(); if (c==Traits::eof()) goto eof;
-            if ((c>='0'&&c<='9')) goto state11;
-            return (lexer->accepted!=Lexeme::unknown_);
-        state11:
-            lexer->accept((Lexeme)2);
-            c = get(); if (c==Traits::eof()) goto eof;
-            if ((c>='0'&&c<='9')) goto state11;
+        _nl_state3:
+            _nl_lexer->_nl_accept((Lexeme)1);
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            if ((_nl_c>='A'&&_nl_c<='Z')||(_nl_c>='a'&&_nl_c<='z')) goto _nl_state3;
             return true;
-        eof:
-            if (nbRead==0){
-                lexer->accept(Lexeme::eof_);
+        _nl_state4:
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            if (_nl_c>='0'&&_nl_c<='9') goto _nl_state5;
+            return _nl_lexemeFound();
+        _nl_state5:
+            _nl_lexer->_nl_accept((Lexeme)2);
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            if (_nl_c>='0'&&_nl_c<='9') goto _nl_state5;
+            return true;
+        _nl_eof:
+            if (_nl_nbRead==0){
+                _nl_lexer->_nl_accept(Lexeme::eof_);
                 return true;
             }
-            return (lexer->accepted!=Lexeme::unknown_);
+            return _nl_lexemeFound();
         }
         // [...]
     };
@@ -228,52 +230,52 @@ catch (const NanoLexerException& e)
 
 ```cpp
     // [...]
-    struct State
+    struct _nl_State
     {
         // [...]
-        bool main_context(){
-            int c = get(); if (c==Traits::eof()) goto eof;
-            switch (c){
-            case '/': goto state1;
+        bool _nl_main(){
+            int _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            switch (_nl_c){
+            case '/': goto _nl_state1;
             }
-            return (lexer->accepted!=Lexeme::unknown_);
-        state1:
-            c = get(); if (c==Traits::eof()) goto eof;
-            switch (c){
-            case '*': if (Comment()){ lexer->accept((Lexeme)1); return true;}else return (lexer->accepted != Lexeme::unknown_);
+            return _nl_lexemeFound();
+        _nl_state1:
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            switch (_nl_c){
+            case '*': if (_nl_ctx_Comment()){ _nl_lexer->_nl_accept((Lexeme)1); return true;}else return _nl_lexemeFound();
             }
-            return (lexer->accepted!=Lexeme::unknown_);
-        eof:
-            if (nbRead==0){
-                lexer->accept(Lexeme::eof_);
+            return _nl_lexemeFound();
+        _nl_eof:
+            if (_nl_nbRead==0){
+                _nl_lexer->_nl_accept(Lexeme::eof_);
                 return true;
             }
-            return (lexer->accepted!=Lexeme::unknown_);
+            return _nl_lexemeFound();
         }
 
-        bool Comment(){
-            int c;
-        state0:
-            c = get(); if (c==Traits::eof()) return false;
-        state0_noread:
-            switch (c){
-            case '*': goto state1;
+        bool _nl_ctx_Comment(){
+            int _nl_c;
+        _nl_state0:
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+        _nl_state0_noread:
+            switch (_nl_c){
+            case '*': goto _nl_state2;
             default:
-            goto state2;
+            goto _nl_state1;
             }
             return false;
-        state1:
-            c = get(); if (c==Traits::eof()) return false;
-            switch (c){
+        _nl_state1:
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+            if (!((_nl_c=='*'))) goto _nl_state1;
+            goto _nl_state0_noread;
+        _nl_state2:
+            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+            switch (_nl_c){
             case '/': return true;
             default:
-            goto state0;
+            goto _nl_state0;
             }
             return false;
-        state2:
-            c = get(); if (c==Traits::eof()) return false;
-            if (!((c=='*'))) goto state2;
-            goto state0_noread;
         }
         // [...]
     };

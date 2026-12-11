@@ -1,5 +1,6 @@
 // nanolex: generates a lexer from a description file (.nl).
-// usage: nanolex <file.nl> [-o <output directory>] [-l <language>]
+// usage: nanolex <file.nl> [-o <output directory>] [-l <language>] [-Werror]
+// -Werror: any warning fails the run (exit status 1) and no file is written.
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -10,7 +11,7 @@ namespace
 {
 	int usage()
 	{
-		std::cerr << "usage: nanolex <file.nl> [-o <output directory>] [-l <language>]" << std::endl;
+		std::cerr << "usage: nanolex <file.nl> [-o <output directory>] [-l <language>] [-Werror]" << std::endl;
 		return 2;
 	}
 }
@@ -20,10 +21,13 @@ int main(int argc, char* argv[])
 	std::string input;
 	std::string output = ".";
 	std::string language = "cpp";
+	bool warningsAsErrors = false;
 	for (int i = 1; i < argc; i++)
 	{
 		std::string arg = argv[i];
-		if (arg == "-o" || arg == "-l")
+		if (arg == "-Werror")
+			warningsAsErrors = true;
+		else if (arg == "-o" || arg == "-l")
 		{
 			if (i + 1 >= argc)
 				return usage();
@@ -49,10 +53,15 @@ int main(int argc, char* argv[])
 	auto description = NanoLexer::readDescription(text.str(), input);
 	for (const auto& error : description.errors)
 		std::cerr << error << std::endl;
-	for (const auto& warning : description.warnings)	// warnings do not change the exit code
+	for (const auto& warning : description.warnings)	// without -Werror, warnings do not change the exit code
 		std::cerr << warning << std::endl;
 	if (!description.generator)
 		return 1;
+	if (warningsAsErrors && !description.warnings.empty())
+	{
+		std::cerr << NanoLexer::formatError(input, 0, "warnings treated as errors (-Werror)") << std::endl;
+		return 1;
+	}
 
 	try
 	{

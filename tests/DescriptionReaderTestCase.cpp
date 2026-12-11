@@ -426,66 +426,71 @@ TEST(DescriptionReaderTest, RecoveryErrorsAreLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown directive '%recovery'" }, errorsOf("%%\n%recovery char\nb\n"));
 }
 
-// names used by the generated lexer warn when description code uses them: in an action, at the rule line
-TEST(DescriptionReaderTest, ReservedWordInActionWarnsAtRuleLine) {
-    for (std::string word : { "nbRead", "lexer", "get", "main_context", "onMatch", "onStartLex", "onCreate", "lexemeFound" })
+// description code using an internal name of the generated lexer (prefix _nl_) warns: in an action, at the rule line
+TEST(DescriptionReaderTest, InternalNameInActionWarnsAtRuleLine) {
+    for (std::string name : { "_nl_get", "_nl_nbRead", "_nl_lexer", "_nl_ctx_C", "_nl_" })
     {
-        auto warning = "warning: '" + word + "' is a reserved word";
-        ASSERT_EQ(std::vector<std::string>{ "test.nl(2): " + warning }, warningsOf("%%\na { x = " + word + "; }\n")) << word;
-        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\nb\na {\n  x++;\n  " + word + "(); }\n")) << word;
+        auto warning = "warning: '" + name + "' uses the prefix '_nl_' reserved for the generated lexer";
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(2): " + warning }, warningsOf("%%\na { x = " + name + "; }\n")) << name;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\nb\na {\n  x++;\n  " + name + "(); }\n")) << name;
         ASSERT_EQ(std::vector<std::string>{ "test.nl(4): " + warning },
-                  warningsOf("%%\na %push C\n%context C\nb %pop {" + word + "}\n")) << word;
-        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n%default { " + word + "; }\n")) << word;
-        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<EOF>> { " + word + "; }\n")) << word;
-        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<UNKNOWN>> { " + word + "; }\n")) << word;
+                  warningsOf("%%\na %push C\n%context C\nb %pop {" + name + "}\n")) << name;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n%default { " + name + "; }\n")) << name;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<EOF>> { " + name + "; }\n")) << name;
+        ASSERT_EQ(std::vector<std::string>{ "test.nl(3): " + warning }, warningsOf("%%\na\n<<UNKNOWN>> { " + name + "; }\n")) << name;
         ASSERT_EQ(std::vector<std::string>{ "test.nl(5): " + warning },
-                  warningsOf("%%\na %push C\n%context C\nb %pop\n<<UNKNOWN>> { " + word + "; }\n")) << word;
+                  warningsOf("%%\na %push C\n%context C\nb %pop\n<<UNKNOWN>> { " + name + "; }\n")) << name;
     }
 }
 
-TEST(DescriptionReaderTest, ContextNamesAreReservedWords) {
-    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): warning: 'Str' is a reserved word", "test.nl(4): warning: 'Comment' is a reserved word" }),
-              warningsOf("%%\na %push Str { Str(); }\n%context Str\nb %pop { Comment = 1; }\n%context Comment\nc %pop\n"));
-}
-
-// one warning per word and per checked text, in the order of their first occurrence; also next to the 'return' warning
-TEST(DescriptionReaderTest, ReservedWordWarnsOncePerText) {
-    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): warning: 'get' is a reserved word", "test.nl(2): warning: 'nbRead' is a reserved word",
-                                         "test.nl(3): warning: 'get' is a reserved word" }),
-              warningsOf("%%\na { get(); nbRead++; get(); }\nb { get(); }\n"));
+// one warning per name and per checked text, in the order of their first occurrence; also next to the 'return' warning
+TEST(DescriptionReaderTest, InternalNameWarnsOncePerText) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(2): warning: '_nl_get' uses the prefix '_nl_' reserved for the generated lexer",
+                                         "test.nl(2): warning: '_nl_nbRead' uses the prefix '_nl_' reserved for the generated lexer",
+                                         "test.nl(3): warning: '_nl_get' uses the prefix '_nl_' reserved for the generated lexer" }),
+              warningsOf("%%\na { _nl_get(); _nl_nbRead++; _nl_get(); }\nb { _nl_get(); }\n"));
     ASSERT_EQ((std::vector<std::string>{ "test.nl(4): warning: action on a rule of %context 'C' contains 'return'; only main-context actions return a value",
-                                         "test.nl(4): warning: 'lexer' is a reserved word" }),
-              warningsOf("%%\na %push C\n%context C\nb %pop { lexer; return; }\n"));
+                                         "test.nl(4): warning: '_nl_lexer' uses the prefix '_nl_' reserved for the generated lexer" }),
+              warningsOf("%%\na %push C\n%context C\nb %pop { _nl_lexer; return; }\n"));
 }
 
-// in a %state block and in the user code section, a reserved word warns at its own line
-TEST(DescriptionReaderTest, ReservedWordInStateAndUserCodeWarnsAtItsLine) {
-    ASSERT_EQ((std::vector<std::string>{ "test.nl(3): warning: 'nbRead' is a reserved word", "test.nl(5): warning: 'onMatch' is a reserved word",
-                                         "test.nl(6): warning: 'get' is a reserved word" }),
-              warningsOf("%state {\n  int a;\n  int nbRead; int b = nbRead;\n}\n%state { void onMatch(); }\n%state { int get; }\n%%\na\n"));
-    ASSERT_EQ((std::vector<std::string>{ "test.nl(4): warning: 'current' is a reserved word", "test.nl(5): warning: 'get' is a reserved word",
-                                         "test.nl(6): warning: 'saved' is a reserved word" }),
-              warningsOf("%%\na\n%%\nint f() const { return current.x + current.y; }\nint g() { return get(); }\nint saved;\n"));
-    ASSERT_EQ(std::vector<std::string>{ "test.nl(6): warning: 'C' is a reserved word" }, warningsOf("%%\na %push C\n%context C\nb %pop\n%%\nint C;\n"));
+// in a %state block and in the user code section, an internal name warns at its own line
+TEST(DescriptionReaderTest, InternalNameInStateAndUserCodeWarnsAtItsLine) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(3): warning: '_nl_nbRead' uses the prefix '_nl_' reserved for the generated lexer",
+                                         "test.nl(5): warning: '_nl_onMatch' uses the prefix '_nl_' reserved for the generated lexer",
+                                         "test.nl(6): warning: '_nl_get' uses the prefix '_nl_' reserved for the generated lexer" }),
+              warningsOf("%state {\n  int a;\n  int b = _nl_nbRead; int c = _nl_nbRead;\n}\n%state { void _nl_onMatch(); }\n%state { int _nl_get; }\n%%\na\n"));
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(4): warning: '_nl_saved' uses the prefix '_nl_' reserved for the generated lexer",
+                                         "test.nl(5): warning: '_nl_start' uses the prefix '_nl_' reserved for the generated lexer" }),
+              warningsOf("%%\na\n%%\nint f() const { return _nl_saved.x + current.y; }\nauto g() { return _nl_start; }\n"));
 }
 
-// 'current' and 'saved' are reserved in the user code section only
-TEST(DescriptionReaderTest, CurrentAndSavedWarnInUserCodeOnly) {
-    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%state { int current, saved; }\n%%\na { current++; saved++; }\n%default { current; }\n"));
-}
-
-// the relays called by the actions, and words merely containing a reserved word, do not warn
-TEST(DescriptionReaderTest, RelaysAndLongerIdentifiersDoNotWarn) {
+// the former reserved words, qualified uses, the lexer API and identifiers merely containing the prefix do not warn
+TEST(DescriptionReaderTest, OrdinaryNamesDoNotWarn) {
     ASSERT_EQ(std::vector<std::string>{},
-              warningsOf("%%\na { x = getMatchLength() + getMatchString().size(); return getAcceptedLexeme(); }\nb { nbReadX = _get + get2 + lexers + mylexer; }\n"));
-    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%state { int nbReadX; }\n%%\na\n%%\nint currentLine() { return recurrent + saved_; }\n"));
+              warningsOf("%%\na { x = getMatchLength() + getMatchString().size(); return getAcceptedLexeme(); }\n"
+                         "b { x = std::get<0>(t) + ptr.get() + it->get() + y.lexer + nbRead + lexemeFound; }\n"
+                         "c %push C { my_nl_x = a_nl_b + nl_count; }\n%context C\nd %pop\n%%\n"
+                         "int getLine() const { return current.line + C + saved; }\n"));
+    ASSERT_EQ(std::vector<std::string>{}, warningsOf("%state { int get, lexer, onMatch, main_context; }\n%%\na\n"));
 }
 
-TEST(DescriptionReaderTest, DescriptionWithOnlyReservedWordWarningsYieldsGenerator) {
-    auto description = readDescription("%state { int nbRead; }\n%%\na { get(); }\n%%\nint current;\n", "test.nl");
+TEST(DescriptionReaderTest, DescriptionWithOnlyInternalNameWarningsYieldsGenerator) {
+    auto description = readDescription("%state { int x = _nl_nbRead; }\n%%\na { _nl_get(); }\n%%\nint y = _nl_lexer;\n", "test.nl");
     ASSERT_EQ(std::vector<std::string>{}, description.errors);
     ASSERT_EQ(3u, description.warnings.size());
     ASSERT_TRUE(description.generator);
+}
+
+// a context may be named like a former internal name, but not main_context, the library's name of the main context
+TEST(DescriptionReaderTest, ContextNamedLikeFormerInternalName) {
+    for (std::string name : { "get", "lexer", "onMatch", "current", "nbRead" })
+    {
+        auto description = readDescription("%%\na %push " + name + "\n%context " + name + "\nb %pop\n", "test.nl");
+        ASSERT_EQ(std::vector<std::string>{}, description.errors) << name;
+        ASSERT_EQ(std::vector<std::string>{}, description.warnings) << name;
+        ASSERT_TRUE(description.generator) << name;
+    }
 }
 
 TEST(DescriptionReaderTest, NamedRulesMatchHandBuiltGenerator) {
