@@ -36,3 +36,9 @@ _Avoid_: reserved word
 **Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
+
+**Trailing context**: the part `s` of a rule `r/s`: text that must follow `r` for the rule to match, but that is not part of the lexeme and is read again by the next match. Unrelated to a *context*, which is a set of rules.
+
+**Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.
+
+**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose that it reads `\r\n` as a single `\n`, for all the rules. A `\r` alone is never a line end.
