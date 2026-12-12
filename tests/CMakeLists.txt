@@ -22,6 +22,7 @@ set (SRCS
 	GeneratorIsolationTestCase.cpp
 	ArenaLeakTestCase.cpp
 	SetToCppTestCase.cpp
+	CrlfAsNewlineTestCase.cpp
 	)
 
 set (HEADERS
@@ -68,6 +69,11 @@ set (NL_LEXERS
 	NlAlternation
 	NlNegatedClassInSet
 	NlInternalNames
+	NlLineEnds
+	NlCrlfRules
+	NlCrlfPush
+	NlCrlfSkipOne
+	NlCrlfRollback
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

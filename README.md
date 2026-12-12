@@ -191,6 +191,32 @@ int main()
 }
 ```
 
+### Windows line ends
+
+By default, `\r\n` is read as two characters. `.` matches any character except `\n`, so it also matches the `\r` of a Windows line end: `.+` on `abc\r\n` gives `abc\r`. Set the optional second argument of the constructor to read `\r\n` as a single `\n`:
+
+```cpp
+ArithmeticLexer lexer(input, true);    // crlfAsNewline
+```
+
+The choice is made for each lexer object; the lexer does not have to be generated again. With the option on:
+
+- `.`, `[^\n]` and `\n` agree on what a line end is: on `abc\r\n`, `.+` gives `abc`, then `\n` matches `\r\n`.
+- The input is not modified: `getMatchString()` still contains the `\r`, and `getMatchLength()` counts it.
+- A `\r` that is not followed by `\n` is still an ordinary character.
+
+> **Warning: with the option on, the pattern `\r\n` never matches the text `\r\n`.** The rules see a single `\n` there, never the `\r`. This holds for any rule that requires `\r` just before `\n`, in every context: it is silently dead, with no error or warning, and the line end goes to another rule or becomes unknown text. The match string is misleading here: `getMatchString()` does return `\r\n`, but it is the pattern `\n` that matched it.
+>
+> | Pattern      | Matches `\r\n`, option off | Matches `\r\n`, option on |
+> |--------------|-----|-----|
+> | `\r\n`       | yes | **never** |
+> | `\n`         | no (only the `\n`) | yes |
+> | `\n\|(\r\n)` | yes | yes, through `\n` |
+>
+> Before turning the option on, look for `\r` in the rules of the lexer. Write line ends as `\n`, or as `\n|(\r\n)` if the lexer must work with and without the option.
+>
+> (The only text the pattern `\r\n` still matches is `\r\r\n`: a lone `\r`, then a line end.)
+
 ---
 
 ## Contexts

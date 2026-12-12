@@ -60,11 +60,26 @@ namespace NanoLexer
             explicit _nl_State($(LexerName)Lexer* l) : _nl_lexer{ l } {}
 
             // Returns the character at the current position, or Traits::eof() at the end of the input.
+            // With the option crlfAsNewline, "\r\n" is one character '\n' covering two positions.
             int _nl_get()
             {
                 if (_nl_lexer->_nl_start + _nl_nbRead == _nl_lexer->_nl_end)
                     return (int)Traits::eof();
-                return (int)Traits::to_int_type(_nl_lexer->_nl_start[_nl_nbRead++]);
+                CharT _nl_c = _nl_lexer->_nl_start[_nl_nbRead++];
+                if (_nl_c == CharT('\r') && _nl_lexer->_nl_crlfAsNewline && _nl_lexer->_nl_start + _nl_nbRead != _nl_lexer->_nl_end
+                    && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n'))
+                    _nl_c = _nl_lexer->_nl_start[_nl_nbRead++];
+                return (int)Traits::to_int_type(_nl_c);
+            }
+
+            // Gives back the last character read by _nl_get(), which must not have returned Traits::eof(). Always step
+            // back with it: a character may cover two positions.
+            void _nl_unget()
+            {
+                _nl_nbRead--;
+                if (_nl_lexer->_nl_crlfAsNewline && _nl_nbRead > 0 && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n')
+                    && _nl_lexer->_nl_start[_nl_nbRead - 1] == CharT('\r'))
+                    _nl_nbRead--;
             }
 
             inline std::basic_string_view<CharT, Traits> getMatchString() const { return _nl_lexer->getMatchString(); }
@@ -100,8 +115,10 @@ $(LexerContextsMethods)
         };
 
     public:
-        $(LexerName)Lexer(const _nl_String& in)
-            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, current{ this }, _nl_saved{ this }
+        // crlfAsNewline: "\r\n" is read as a single '\n' by all the rules. The match string and length keep the '\r'.
+        // Beware: the pattern "\r\n" then never matches the text "\r\n"; write '\n' instead.
+        $(LexerName)Lexer(const _nl_String& in, bool crlfAsNewline = false)
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_crlfAsNewline{ crlfAsNewline }, current{ this }, _nl_saved{ this }
 		{
             _nl_accepted = Lexeme::unknown_;
             current._nl_onCreate();
@@ -173,6 +190,7 @@ $(PrivateMembers)
 
         typename _nl_String::const_iterator _nl_start;   // beginning of the current lexeme
         typename _nl_String::const_iterator _nl_end;     // end of the input
+        const bool      _nl_crlfAsNewline;
         Lexeme          _nl_accepted;
         _nl_State       current;
         _nl_State       _nl_saved;

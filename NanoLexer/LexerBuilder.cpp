@@ -357,7 +357,7 @@ namespace RegularExpression
         if ((getIdLexAccepted() >= 0) && (pushCtx.find(getIdLexAccepted()) != pushCtx.end()))
         {
             // c is not part of the match: it is given back to the pushed context
-            INDENT; scode << "_nl_nbRead--; ";
+            INDENT; scode << "_nl_unget(); ";
             printAction(isMainContext, scode, this, pops, pushCtx, id2OnMatchCode, withOnFailure);
             scode << std::endl;
         }

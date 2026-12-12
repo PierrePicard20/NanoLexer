@@ -47,6 +47,8 @@ The `example/` directory is a standalone consumer project (`find_package(NanoLex
 
 **Contexts**: a lexer can have several contexts (`newContext`, `setPushContext`, `setPopAction`). Non-main contexts become separate methods in the generated class (needed for things like C multiline comments and strings).
 
+**Reading characters**: the generated code reads with `_nl_get()` and steps back with `_nl_unget()` only, never by changing `_nl_nbRead`: with the constructor option `crlfAsNewline`, `\r\n` is one character covering two positions (see [ADR 0003](docs/adr/0003-crlf-read-as-newline.md)).
+
 **Skeleton templates**: `lexer_sk/<language>/` (only `cpp/Lexer.h` today) contains template files with placeholders such as `$(LexerName)`, `$(LexemeNames)`, `$(LexerContextsMethods)`, `$(OnCreate)`, `$(PublicMembers)`. `generateFiles(language, outputPath)` looks up `lexer_sk/` **next to the running executable** and writes `<LexerName><skeleton filename>` to a path **relative to the executable's directory**. That's why every executable target that generates lexers has a POST_BUILD step copying `lexer_sk/` beside it; the installed package exposes `NanoLexer_LEXER_SK_DIR` for consumers.
 
 ## Tests
