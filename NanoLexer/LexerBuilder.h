@@ -77,7 +77,8 @@ namespace RegularExpression
         short       m_idLexAccepted;      // -1 if none
         short       m_nbRef;
 
-        void printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState) const;
+        // With afterCondition, the code follows an "if (...)": it must be a single statement.
+        void printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState, bool afterCondition) const;
     public:
         State(short id, short acceptLex);
         State(const State&) = delete;

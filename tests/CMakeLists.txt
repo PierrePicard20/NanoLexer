@@ -69,6 +69,9 @@ set (NL_LEXERS
 	NlBackToStart
 	NlAlternation
 	NlNegatedClassInSet
+	NlRanges
+	NlRepeatedRange
+	NlRangeAfterAccept
 	NlInternalNames
 	NlLineEnds
 	NlCrlfRules

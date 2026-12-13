@@ -243,7 +243,7 @@ namespace RegularExpression
         return debug;
     }
 
-    void State::printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState) const
+    void State::printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState, bool afterCondition) const
     {
         auto iterCtx = ctx.pushCtx.find(nextState->getIdLexAccepted());
         auto mustPush = iterCtx != ctx.pushCtx.end();
@@ -281,7 +281,8 @@ namespace RegularExpression
         }
         else if (ctx.isMainContext)
         {
-            scode << "_nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << ");" << " return true;";
+            // the only rule whose code is two statements
+            scode << (afterCondition ? "{" : "") << "_nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;" << (afterCondition ? "}" : "");
         }
         else if (mustReturn)
         {
@@ -387,12 +388,12 @@ namespace RegularExpression
             indent--;
             INDENT; scode << "_nl_state0_noread:" << std::endl; indent++;
         }
-        auto printTarget = [&](const State* nextState) {
+        auto printTarget = [&](const State* nextState, bool afterCondition) {
             if (nextState->getTransitions().size())
                 scode << "goto _nl_state" << nextState->GetId() << ((ctx.withMatchStart && nextState->GetId() == 0) ? "_continue;" : ";") << std::endl;
             else if (nextState->getIdLexAccepted() >= 0)
             {
-                printAction(ctx, scode, nextState);
+                printAction(ctx, scode, nextState, afterCondition);
                 scode << std::endl;
             }
             else
@@ -412,7 +413,7 @@ namespace RegularExpression
                 INDENT;
                 for (const auto& interval : intervalsOf(set))
                     scode << "case " << char2stringExpr(interval.getMin()) << ": ";
-                printTarget(nextState);
+                printTarget(nextState, false);
                 singleCharCount++;
             }
             else
@@ -422,9 +423,10 @@ namespace RegularExpression
                     INDENT; scode << "default:" << std::endl;
                 }
                 INDENT;
-                if (set != WholeSet::get())
+                auto withCondition = set != WholeSet::get();
+                if (withCondition)
                     scode << "if (" << set->toCpp("_nl_c", false) << ") ";
-                printTarget(nextState);
+                printTarget(nextState, withCondition);
                 otherSetCount++;
             }
         }
@@ -439,14 +441,14 @@ namespace RegularExpression
             indent--;
             INDENT; scode << "_nl_state" << GetId() << "_matched:" << std::endl;
             indent++;
-            INDENT; printAction(ctx, scode, this);
+            INDENT; printAction(ctx, scode, this, false);
             scode << std::endl;
         }
         else if ((getIdLexAccepted() >= 0) && isPush)
         {
             // c is not part of the match: it is given back to the pushed context
             INDENT; scode << "_nl_unget(); ";
-            printAction(ctx, scode, this);
+            printAction(ctx, scode, this, false);
             scode << std::endl;
         }
         else if (getIdLexAccepted() >= 0)

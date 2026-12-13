@@ -16,6 +16,9 @@
 #include <NlBackToStartLexer.h>
 #include <NlAlternationLexer.h>
 #include <NlNegatedClassInSetLexer.h>
+#include <NlRangesLexer.h>
+#include <NlRepeatedRangeLexer.h>
+#include <NlRangeAfterAcceptLexer.h>
 #include <NlInternalNamesLexer.h>
 #include "DescriptionReader.h"
 #include "checkLexemes.h"
@@ -424,6 +427,36 @@ TEST(NanolexTest, NegatedClassInCharacterSet) {
     std::vector<Token<L>> expectedLexemes = { {L::other_, "a+ a-"}, {L::word_, "bc"}, {L::other_, "a."},
         {L::word_, "xyz"}, {L::other_, "\xff"} };
     checkLexemes<Lexer, L>("a+ a-bca.xyz\xff", expectedLexemes);
+}
+
+// NlRanges.nl: two ranges leave the same state, each to a final state without transition. The second one is tried when
+// the character is not in the first one.
+TEST(NanolexTest, SecondRangeOfAStateIsTried) {
+    using Lexer = NlRangesLexer<std::string>;
+    using L = Lexer::Lexeme;
+    checkLexemes<Lexer, L>("1b", { {L::digit_, "1"}, {L::letter_, "b"} });
+}
+
+// NlRanges.nl: a character in none of the ranges is unknown text, and the lexer advances.
+TEST(NanolexTest, CharacterOutOfTheRangesOfAStateIsUnknown) {
+    using Lexer = NlRangesLexer<std::string>;
+    using L = Lexer::Lexeme;
+    checkLexemes<Lexer, L>("?1", { {L::unknown_, "?"}, {L::digit_, "1"} });
+}
+
+// NlRepeatedRange.nl: the last character read by [ab]{2} is not in the range.
+TEST(NanolexTest, CharacterOutOfTheLastRangeIsUnknown) {
+    using Lexer = NlRepeatedRangeLexer<std::string>;
+    using L = Lexer::Lexeme;
+    checkLexemes<Lexer, L>("ac", { {L::unknown_, "ac"} });
+    checkLexemes<Lexer, L>("ab", { {L::pair_, "ab"} });
+}
+
+// NlRangeAfterAccept.nl: the longest match is found by the second range of a state that already accepts.
+TEST(NanolexTest, SecondRangeIsTriedAfterAShorterAccept) {
+    using Lexer = NlRangeAfterAcceptLexer<std::string>;
+    using L = Lexer::Lexeme;
+    checkLexemes<Lexer, L>("axa1a", { {L::a_letter_, "ax"}, {L::a_digit_, "a1"}, {L::a_, "a"} });
 }
 
 // NlInternalNames.nl: description code may use the names that were internal names of the generated lexer before the _nl_
