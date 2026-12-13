@@ -502,7 +502,7 @@ namespace RegularExpression
 
     BaseLexerTreeNode* StarNode::clone(Arena& arena) const
     {
-        return arena.make<StarNode>(arena, m_pChild);
+        return arena.make<StarNode>(arena, m_pChild->clone(arena));
     }
 
     std::string StarNode::toDebugString() const

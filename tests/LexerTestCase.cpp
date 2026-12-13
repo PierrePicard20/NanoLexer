@@ -352,6 +352,41 @@ TEST(LexerDebugString, MacroIsAnAtomInAlternationAndConcatenation) {
     ASSERT_EQ(debugString("", "(a|b)y"), debugString("a|b", "{M}y"));
 }
 
+// The copies of a repeated expression are independent, even when it contains a '*'.
+TEST_F(LexerFixture, RepeatedStarIsTheSameAsItsExpandedForm) {
+    ASSERT_EQ(generateDebugStr({ "a*ba*b" }), generateDebugStr({ "(a*b){2}" }));
+    ASSERT_EQ(generateDebugStr({ "a*ba*b(a*b)*" }), generateDebugStr({ "(a*b){2,}" }));
+    ASSERT_EQ(generateDebugStr({ "a*b(a*b)?" }), generateDebugStr({ "(a*b){1,2}" }));
+    ASSERT_EQ(generateDebugStr({ "(a*b)*c(a*b)*c" }), generateDebugStr({ "((a*b)*c){2}" }));
+}
+
+// So are the copies of a macro, in the rules of one context and of two.
+TEST(LexerDebugString, MacroWithStarInOneContextIsTheSameAsItsContent) {
+    auto debugString = [](const std::string& star) {
+        NanoLexer::LexerGenerator generator("test");
+        generator.addMacro("a*", "M");
+        generator.addExpression(star + "b");
+        generator.addExpression("x" + star + "c");
+        generator.generateLexer();
+        return generator.getDebugString();
+    };
+    ASSERT_EQ(debugString("a*"), debugString("{M}"));
+}
+
+TEST(LexerDebugString, MacroWithStarInTwoContextsIsTheSameAsItsContent) {
+    auto debugString = [](const std::string& star) {
+        NanoLexer::LexerGenerator generator("test");
+        generator.addMacro("a*", "M");
+        generator.addExpression(star + "b");
+        generator.addExpression("\\(")->setPushContext("P");
+        generator.newContext("P");
+        generator.addExpression(star + "c")->setPopAction();
+        generator.generateLexer();
+        return generator.getDebugString();
+    };
+    ASSERT_EQ(debugString("a*"), debugString("{M}"));
+}
+
 // In a verbatim expression, '|' is an ordinary character.
 TEST(LexerDebugString, VerbatimAlternationIsAPlainCharacter) {
     NanoLexer::LexerGenerator generator("test");
