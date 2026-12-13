@@ -1,6 +1,6 @@
 # Support the beginning-of-line anchor `^r`
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 
 ## Problem
@@ -19,33 +19,73 @@ Split from [01](01-anchors-and-trailing-context.md), which gives the motivation 
 **Current behavior:**
 `^` is an operator only as the first character inside brackets. Unescaped elsewhere, it is a syntax error.
 
+Also, a rule that can match the empty text and loops back to the start, such as `a*` alone in its context, is never accepted: on `aaa`, the lexer returns `eof` with a length of 0, where `a+` gives a lexeme of length 3. The initial state is forced to accept nothing, and here it is also the state reached after each `a`. `^` would make this more frequent (`[a-z]*` beside `^#`), so it is fixed here.
+
 **Desired behavior:**
 
 *Syntax*
-- An unescaped, unquoted `^` as the first character of a rule is the anchor. It applies to the whole rule: `^a|b` is `^(a|b)`. It combines with the other operators when they are available: `^r/s`, `^r$`.
-- `^` elsewhere in a rule, `^` in a macro, and `^` alone are errors. `^` inside brackets, escaped, quoted, or in a verbatim expression is unchanged.
+- An unescaped, unquoted `^` as the first character of a rule is the anchor. It applies to the whole rule: `^a|b` is `^(a|b)`. It combines with the other operators: `^r/s`, `^r$`. It matches no text: it does not count in the length of `r`, and the errors of `/` and `$` are the same with it.
+- `^` elsewhere in a rule (`a|^b`, `(^a)`, `^^a`), `^` in a macro, and `^` or `^$` alone are errors. `^` inside brackets, escaped, quoted, or in a verbatim expression is unchanged.
 
 *Matching*
 - `^r` matches only when its match starts at the beginning of the input or just after a `\n`. The character before the start of the match decides, whatever was done with it: part of another lexeme, skipped as unknown text, or read by another context.
 - It works in every context. In a pushed context, the start is that of the match of the rule, not of the lexeme: `^` sees the lines of a multi-line comment.
 - At the beginning of a line, `^` rules and plain rules compete as usual: longest match, then the first rule.
+- The beginning of a line is tested only when a match starts, not when the automaton comes back to an initial state inside a match (`^(ab)*c`).
+- When all the rules of a context start with `^`, nothing can match elsewhere than at the beginning of a line. The main context then gives unknown text, at least one character long, and returns `eof` only at the real end of the input. A pushed context fails.
+
+*Rules that can match the empty text*
+- `a*` matches one or more `a`, as `a+` does, whatever the other rules of its context, main or pushed. A match of the empty text is still never accepted.
 
 **Key interfaces:**
-- As in Flex, a context with `^` rules has two initial states, one with all its rules and one without the `^` rules. The right one is chosen each time a match starts, including when a pushed context starts a new match with a character already read. With the option of [newline-option 01](../../newline-option/issues/01-read-crlf-as-newline.md), that character may cover two positions.
-- The lexer must keep the beginning of the input. This member is emitted only when the lexer has a `^` rule. Internal names start with `_nl_` (ADR 0002).
+- As in Flex, a context with `^` rules has two initial states, one with all its rules and one without the `^` rules. The right one is chosen each time a match starts.
+- The test needs no state of its own: the position of the start of the match is enough (beginning of the input, or preceded by a `\n`). It then holds after a rollback, a text given back, and a `\r\n` read as one character.
+- A pushed context may start a new match with a character already read (`_nl_state0_noread`). In a context with a `^` rule, this character is to be given back with `_nl_unget()` first, as is done for the contexts that need `_nl_matchStart`.
+- A transition to an initial state inside a match needs a label of its own, after the test: `_nl_state0_continue` already plays this part with `_nl_matchStart`.
+- An initial state may have no transition. Neither the debug string nor the generated code shows such a state today, and a main context without any state goes straight to `_nl_eof`, which reports the end of the input if nothing has been read.
+- The minimization may merge the two initial states, when the `^` rules change nothing.
+- `ComputeLexer()` identifies a state by its set of positions and forces the initial one to accept nothing: the state reached later with the same positions must be another one when it accepts a rule.
+- The lexer must keep the beginning of the input. This member and the test of the beginning of a line are in the skeleton, so in every lexer. Internal names start with `_nl_` (ADR 0002).
 - The debug string shows the second initial state. The notation is free.
 
 **Acceptance criteria:**
-- [ ] DFA tests: debug strings of `^a`, and of a context mixing `^` and plain rules
-- [ ] `^#[a-z]+` beside `[a-z#]+`: on `#if`, the `^` rule wins at the beginning of the input and after a `\n`, the other one in the middle of a line
-- [ ] A `^` rule in a pushed context matches after a `\n` read by this context, and not just after the opening text in the middle of a line
-- [ ] In a pushed context, a `^` rule is tested correctly when the previous match ended on a character that did not continue it
-- [ ] `^a|b` gives the same debug string as `^(a|b)`
-- [ ] Each error listed above is reported and names the rule or the macro
-- [ ] A `.nl` description using `^` reads to the same debug string as the hand-built generator
-- [ ] A lexer without `^` rule has the same generated code (no additional member) and debug string as before; in a lexer with one, so do the methods of the contexts without `^` rule
-- [ ] The README documents `^`
+- [x] DFA tests: debug strings of `^a`, and of a context mixing `^` and plain rules
+- [x] `^#[a-z]+` beside `[a-z#]+`: on `#if`, the `^` rule wins at the beginning of the input and after a `\n`, the other one in the middle of a line
+- [x] A `^` rule in a pushed context matches after a `\n` read by this context, and not just after the opening text in the middle of a line
+- [x] In a pushed context, a `^` rule is tested correctly when the previous match ended on a character that did not continue it
+- [x] `^a|b` gives the same debug string as `^(a|b)`
+- [x] `^r/s` and `^r$` work in the main context and in a pushed context, including a `^r/s` where only `r` has a fixed length
+- [x] A `^` rule matches after a `\n` given back by a `$` rule and read again, and, with the option `crlfAsNewline` on, after a `\r\n`
+- [x] A `^` rule in the main context is tested correctly after unknown text, with both unknown recoveries
+- [x] With `^a` as the only rule, `aa` gives the lexeme `a`, then the unknown text `a`, then `eof`; a pushed context with only `^` rules fails in the middle of a line
+- [x] With `^(ab)*c` as the only rule of its context, so that the automaton comes back to the initial state after each `ab`, `ababc` is one lexeme at the beginning of a line; same check in a pushed context, with a pop rule `^(ab)*c`
+- [x] `a*` alone gives a lexeme of length 3 on `aaa`, and the same debug string as `a+`; a plain rule `a*` alone with a pop rule works in a pushed context; `[a-z]*` beside `^#` matches in the middle of a line
+- [x] Each error listed above is reported and names the rule or the macro
+- [x] A `.nl` description using `^` reads to the same debug string as the hand-built generator
+- [x] The methods of the contexts without `^` rule and their debug string are the same as before, except for the rules like `a*` fixed here. The rest of the generated code changes only by what the skeleton adds to every lexer
+- [x] The README documents `^`
 
 **Out of scope:**
-- `$` and `/`
+- Any change to `$` and `/` by themselves
+- Matching the empty text
 - Treating a lone `\r` as a line end
+
+> *This was generated by AI during triage.*
+
+Triaged again on 2026-12-13, now that [01](01-anchors-and-trailing-context.md), [02](02-end-of-line-anchor.md) and [newline-option 01](../../newline-option/issues/01-read-crlf-as-newline.md) are resolved: still `enhancement`, `ready-for-agent`, not blocked. The brief above is updated in place: combinations with `/` and `$`, contexts with only `^` rules, return to an initial state inside a match.
+
+Decision of the maintainer: the bug of the rules like `a*`, found during this triage, is fixed in this ticket rather than in its own.
+
+Verified with `nanolex`: `^a`, `^`, `^$`, `a|^b`, `(^a)`, `^a/b` and a macro `^a` are syntax errors; `\^a` and `"^"a` are accepted. With the generated lexers compiled and run on `aaa`: `a*` alone returns `eof` with a length of 0; `a+`, and `[a-z]*` beside `[0-9]`, give a lexeme of length 3.
+
+> *This was generated by AI during implementation.*
+
+Implemented (2026-12-13):
+
+- Grammar: the top rule is `['^'] alternation ['/' alternation | '$']`. The scanner is unchanged. `^$` is now reported at row 2 instead of 1.
+- Automaton: `s0` is the initial state with all the rules, a second one has the rules without `^`. They are one state when the `^` rules change nothing, and then nothing is tested. A rule such as `a*` now matches as `a+`.
+- Debug string: the dump of a context with two initial states starts with `^->s0;else->s1;` (`else->fail;` when no rule can match out of the beginning of a line), and the next match of its plain rules is `->start` instead of `->s0`.
+- Generated code: `_nl_atLineStart()` and `_nl_begin` are in the skeleton, so in every lexer. The maintainer chose this after a first version that emitted them only when needed: the method costs nothing when it is not called, the member costs one iterator per lexer object, and the generator is simpler. The test itself is emitted only in the contexts with two initial states.
+- For the 39 existing lexers, the generated code differs from before only by these additions of the skeleton.
+- Tests: `tests/LineStartAnchorTestCase.cpp` on the `NlLineStart*` lexers and `NlStar`, and additions to `LexerTestCase`, `ErrorMngtTestCase` and `DescriptionReaderTestCase`. Full suite: 345 tests pass in Debug; in Release 344 pass and the Debug-only arena leak test is skipped. 60 random lexers (main context only) compared with an independent model on 150 texts each: no difference.
+- Found, not fixed (older, and independent of `^`): a pop rule without trailing context whose match is ended by another character, such as `y+ %pop`, does not give this character back, so it becomes part of the lexeme of the pushing rule. Filed as [subcontext-pop 01](../../subcontext-pop/issues/01-pop-rule-swallows-next-character.md).

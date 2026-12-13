@@ -43,6 +43,7 @@ namespace RegularExpression
     typedef std::map<int, GiveBack> GiveBacks;   // by lexeme id, for the rules r/s and r$ of a context
 
     class LexerContext;
+    class State;
     // What the code and the debug string of a state need to know about its context.
     struct EmissionContext
     {
@@ -51,12 +52,19 @@ namespace RegularExpression
         const std::map<int, LexerContext*>&     pushCtx;            // lexeme id => context to be pushed
         const GiveBacks&                        giveBacks;
         const std::map<int, std::string>&       id2OnMatchCode;
+        // With rules ^r, a match starts in s0 at the beginning of a line, and in 'plainStart' (null if no rule can match
+        // there) anywhere else
+        bool                                    testsLineStart;
+        const State*                            plainStart;
         // for the generated code only
         bool    withOnFailure = false;      // the context has a failure action, at _nl_fail
         bool    withState0 = false;         // a match ends with a goto _nl_state0
         bool    withNoread = false;         // a match ends with a goto _nl_state0_noread
         bool    withMatchStart = false;     // _nl_matchStart is needed
 
+        // Code runs at _nl_state0, before the first character of a match. A match can then only start there: never with a
+        // character already read (_nl_state0_noread), and a transition to s0 goes to _nl_state0_continue
+        inline bool withStartCode() const { return withMatchStart || testsLineStart; }
         inline bool isPop(int idLex) const { return pops.find(idLex) != pops.end(); }
         inline bool isPush(int idLex) const { return pushCtx.find(idLex) != pushCtx.end(); }
         // null when the rule has no trailing context
@@ -87,6 +95,8 @@ namespace RegularExpression
         State(const State&) = delete;
 
         inline void addTransition(const Set* set, State* next) { m_transitions.emplace_back(set, next); next->m_nbRef++; }
+        // the state is targeted by something else than a transition
+        inline void addReference() { m_nbRef++; }
         std::string toDebugString(const EmissionContext& ctx) const;
 
         inline short GetId() const { return m_ident; }
@@ -103,7 +113,10 @@ namespace RegularExpression
     {
         Arena&                              m_arena;    // of the generator, which owns the trees and m_phead
         BaseLexerTreeNode*	                m_phead;
+        std::vector<BaseLexerTreeNode*>     m_plainRules;   // the trees of the rules without the anchor '^'
         std::vector<std::unique_ptr<State>> m_states;     // the minimal DFA, s0 first, in the order of their ids
+        bool            m_testsLineStart = false;   // the rules ^r make a difference: a match has two possible initial states
+        const State*    m_plainStart = nullptr;     // then, the one out of the beginning of a line; null if nothing can match there
 
         std::string	    m_name;
         bool            m_isMain;   // the main context, the one lex() starts from
@@ -125,7 +138,8 @@ namespace RegularExpression
         inline std::string getMethodName() const { return m_isMain ? "_nl_main" : "_nl_ctx_" + m_name; }
         inline void addPushContext(int idLex, LexerContext* ctx) { m_mapPush.emplace(idLex, ctx); }
 
-        void setExpRegList(const std::vector<BaseLexerTreeNode*>& list);
+        // 'plainRules' are the trees of 'list' whose rule has no anchor '^'
+        void setExpRegList(const std::vector<BaseLexerTreeNode*>& list, const std::vector<BaseLexerTreeNode*>& plainRules);
 
         void ComputeLexer();
 

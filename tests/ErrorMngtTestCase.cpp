@@ -426,7 +426,7 @@ TEST(ErrorTest, ExpressionWithoutTreeIsCollected) {
 // a final '$' is the end-of-line anchor: it needs something before it, and excludes a trailing context
 TEST(ErrorTest, LineEndAnchorSyntaxErrors) {
     ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("$"));
-    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("^$"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("^$"));
     ASSERT_EQ("syntax error at row 4 in expression 'myExpression'", expressionError("a/b$"));
     ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a/$"));
     ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a|$"));
@@ -442,4 +442,27 @@ TEST(ErrorTest, LineEndAnchorAfterEmptyText) {
     const std::string expected = "end-of-line anchor: r$, r must not match the empty text in expression 'myExpression'";
     for (std::string expr : { "a*$", "a?$", "a{0,2}$", "(a*|b)$" })
         ASSERT_EQ(expected, expressionError(expr)) << expr;
+}
+
+// '^' is the beginning-of-line anchor as the first character of a rule, and an error anywhere else
+TEST(ErrorTest, LineStartAnchorSyntaxErrors) {
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("^"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("^^a"));
+    ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a|^b"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("a^"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("(^a)"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("^/a"));
+    ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a/^b"));
+}
+
+TEST(ErrorTest, LineStartAnchorInMacroIsASyntaxError) {
+    LexerGenerator lexGen("test", true);
+    CHECK_NANOLEXEREXCEPTION(lexGen.addMacro("^a", "myMacro"), "syntax error at row 1 in macro 'myMacro'");
+}
+
+// '^' matches no text: the errors of '/' and '$' are the same after it
+TEST(ErrorTest, LineStartAnchorBeforeTrailingContextErrors) {
+    ASSERT_EQ("trailing context: r must not match the empty text in expression 'myExpression'", expressionError("^a*/b"));
+    ASSERT_EQ("variable trailing context: r or s must have a fixed length in expression 'myExpression'", expressionError("^a+/b+"));
+    ASSERT_EQ("end-of-line anchor: r$, r must not match the empty text in expression 'myExpression'", expressionError("^a*$"));
 }

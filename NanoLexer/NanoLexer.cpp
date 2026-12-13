@@ -103,7 +103,7 @@ namespace NanoLexer
 		return this;
 	}
 
-	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree)
+	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree, bool* atLineStart)
 	{
 		// a macro reference resolves to a macro of this generator only
 		MacroLookup macros = [this](const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)
@@ -118,6 +118,8 @@ namespace NanoLexer
 		auto tree = parseString(expr.c_str(), context);
 		if (trailingTree)
 			*trailingTree = context.trailingNode;
+		if (atLineStart)
+			*atLineStart = context.atLineStart;
 		addErrorMessages(context.errorMessages);
 		return tree;
 	}
@@ -213,7 +215,7 @@ namespace NanoLexer
 		postfixMsg += name_;
 		postfixMsg += "'";
 		RegularExpression::BaseLexerTreeNode* trailingTree = nullptr;
-		expreg->tree = parse(expr, postfixMsg, &trailingTree);
+		expreg->tree = parse(expr, postfixMsg, &trailingTree, &expreg->atLineStart);
 		if (trailingTree)
 		{
 			std::vector<std::string> errors;
@@ -344,6 +346,7 @@ namespace NanoLexer
 		for (auto& context : contextsData)
 		{
 			std::vector<RegularExpression::BaseLexerTreeNode*>  expRegTrees;
+			std::vector<RegularExpression::BaseLexerTreeNode*>  plainTrees;		// the rules without the anchor '^'
 			std::set<int> popIds;
 			RegularExpression::GiveBacks giveBacks;
 			auto& expressions = std::get<1>(context);
@@ -411,6 +414,8 @@ namespace NanoLexer
 				}
 				concatNode->addChild(arena->make<RegularExpression::EndNode>(*arena, id));
 				expRegTrees.push_back(concatNode);
+				if (!expr.second.atLineStart)
+					plainTrees.push_back(concatNode);
 				id++;
 			}
 			if (!isMainContext && expressions.empty())
@@ -421,7 +426,7 @@ namespace NanoLexer
 			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, giveBacks, *arena));
 			assert(pair.second);
 			auto* context = pair.first->second.get();
-			context->setExpRegList(expRegTrees);
+			context->setExpRegList(expRegTrees, plainTrees);
 			context->ComputeLexer();
 
 			lexemeCount += context->getLexemeCount();

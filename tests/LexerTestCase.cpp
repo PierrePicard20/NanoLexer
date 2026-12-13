@@ -541,3 +541,56 @@ TEST_F(LexerFixture, OrdinaryDollar) {
     verbatim.generateLexer();
     ASSERT_EQ(expected, verbatim.getDebugString());
 }
+
+// Anchor ^r. The first line gives the two initial states: at the beginning of a line, and anywhere else.
+TEST_F(LexerFixture, LineStartAnchor) {
+    ASSERT_EQ("^->s0;else->fail;\ns0:'a'->accept 1;\n", generateDebugStr({ "^a" }));
+    ASSERT_EQ(generateDebugStr({ "^(a|b)" }), generateDebugStr({ "^a|b" }));
+    ASSERT_EQ("^->s0;else->s1;\ns0:'#'->s2;'a'->s3;\ns1:{'#','a'}->s3;\ns2:'#'->s3;'a'->s4;else->accept 2;\ns3:{'#','a'}->s3;else->accept 2;\ns4:{'#','a'}->s3;else->accept 1;\n",
+              generateDebugStr({ "^#a", "[a#]+" }));
+    ASSERT_EQ("^->s0;else->fail;\ns0:'a'->s1;\ns1:'b'->accept 1 back 1;\n", generateDebugStr({ "^a/b" }));
+    ASSERT_EQ("^->s0;else->fail;\ns0:'a'->s1;\ns1:'\\n'->accept 1 back 1;eof->accept 1;\n", generateDebugStr({ "^a$" }));
+}
+
+// the rules ^r change nothing: one initial state is enough
+TEST_F(LexerFixture, LineStartAnchorThatNeverWins) {
+    ASSERT_EQ("s0:'a'->accept 1;\n", generateDebugStr({ "a", "^a" }));
+}
+
+TEST(LexerDebugString, LineStartAnchorInPushedContext) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression("x")->setPushContext("C");
+    generator.newContext("C");
+    generator.addExpression("^a");
+    generator.addExpression("b+");
+    generator.addExpression("^c")->setPopAction();
+    generator.generateLexer();
+    auto expected =
+R"regexp(s0:'x'->push C accept 1;
+^->s0;else->s1;
+s0:'a'->start;'b'->s2;'c'->pop;
+s1:'b'->s2;
+s2:'b'->s2;else->start;
+)regexp";
+    ASSERT_EQ(expected, generator.getDebugString());
+}
+
+TEST_F(LexerFixture, OrdinaryCaret) {
+    auto expected = "s0:'^'->accept 1;\n";
+    ASSERT_EQ(expected, generateDebugStr({ "\\^" }));
+    ASSERT_EQ(expected, generateDebugStr({ "\"^\"" }));
+    ASSERT_EQ("s0:}'a'{->accept 1;\n", generateDebugStr({ "[^a]" }));
+
+    NanoLexer::LexerGenerator verbatim("test");
+    verbatim.addVerbatimExpression("^", "caret");
+    verbatim.generateLexer();
+    ASSERT_EQ(expected, verbatim.getDebugString());
+}
+
+// A rule that can match the empty text needs at least one character, even when it comes back to its first positions.
+TEST_F(LexerFixture, NullableRuleComingBackToItsFirstPositions) {
+    ASSERT_EQ("s0:'a'->s1;\ns1:'a'->s1;else->accept 1;\n", generateDebugStr({ "a+" }));
+    ASSERT_EQ(generateDebugStr({ "a+" }), generateDebugStr({ "a*" }));
+    ASSERT_EQ(generateDebugStr({ "(ab)+" }), generateDebugStr({ "(ab)*" }));
+    ASSERT_EQ(generateDebugStr({ "^#", "[a-z]+" }), generateDebugStr({ "^#", "[a-z]*" }));
+}

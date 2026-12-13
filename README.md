@@ -320,7 +320,7 @@ catch (const NanoLexerException& e)
 | `[abj-oZ]`      | Either `a`, `b`, any letter from `j` through `o`, or `Z` |
 | `[^A-Z]`        | Any character except those in the interval `A-Z` |
 | `[^A-Z\n]`      | Any character except an uppercase letter or a newline |
-| `x*`            | Zero or more `x`'s |
+| `x*`            | Zero or more `x`'s. A match is never empty: the rule `x*` alone needs at least one `x` |
 | `x+`            | One or more `x`'s |
 | `x?`            | Zero or one `x` (optional) |
 | `x{2,5}`        | Between two and five `x`'s |
@@ -335,6 +335,7 @@ catch (const NanoLexerException& e)
 | `ab`            | Concatenation: `a` followed by `b` |
 | `a\|b`          | Alternative: either `a` or `b` |
 | `r/s`           | `r`, only when it is followed by `s` (see [Trailing context](#trailing-context)) |
+| `^r`            | `r`, only at the beginning of a line or of the input (see [Beginning of line](#beginning-of-line)) |
 | `r$`            | `r`, only at the end of a line or of the input (see [End of line](#end-of-line)) |
 | `[:alpha:]`     | Alphabetic characters (`[A-Za-z]` in C/ASCII locale) |
 | `[:blank:]`     | Blank characters: space and tab |
@@ -352,7 +353,7 @@ catch (const NanoLexerException& e)
 
 The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
-Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/` and the final `$`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
+Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/` and the final `$`; then the initial `^`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
 
 > Earlier versions bound `|` tighter than concatenation: `ab|cb` meant `a(b|c)b`. A rule written for that precedence now matches other text, without any error: check the rules that have a sequence on one side of a `|`, and add parentheses where needed.
 
@@ -399,6 +400,25 @@ lexGen.addExpression("[ \\n]",       "blank");
 To match the character `$` itself at the end of a rule, write `\$`, `"$"` or `[$]`, or use `addVerbatimExpression()`.
 
 > **Warning: a final `$` was an ordinary character in earlier versions.** A rule written then that ends with an unescaped `$` changes meaning **without any error**: `a$` now matches `a` at the end of a line, and `$$` the character `$` at the end of a line. `$` alone becomes an error, as does a macro ending with `$`. Look for the rules ending with `$`, and write `\$` where the character is meant.
+
+### Beginning of line
+
+A `^` that is the first character of a rule is an anchor: `^r` matches `r` only when the match starts at the beginning of the input or just after a `\n`.
+
+```cpp
+lexGen.addExpression("^#[a-z]+",     "directive");    // "#if #if\n" gives directive "#if", " ", text "#if", "\n"
+lexGen.addExpression("[a-z#]+",      "text");
+lexGen.addExpression("[ \\n]",       "blank");
+```
+
+- `^` applies to the whole rule: `^a|b` is `^(a|b)`. It combines with the other operators: `^r/s`, `^r$`.
+- At the beginning of a line, the rules with and without `^` compete as usual: the longest match, then the first rule.
+- Only the character before the match counts, whatever was done with it: part of another lexeme, unknown text, or read in another context.
+- In a pushed context, the match is the one of the rule, not the whole lexeme: a rule `^\*` finds the `*` at the beginning of the lines of a multi-line comment. Just after the text that opened the context, it matches only if this text ends with `\n`.
+- A line also begins after `\r\n`, with or without the [option](#windows-line-ends) that reads it as `\n`. A `\r` alone is never a line end.
+- Anywhere else in a rule (`a|^b`, `(^a)`), and in a macro, an unescaped `^` outside brackets is an error, as is `^` alone.
+
+To match the character `^` itself, write `\^` or `"^"`, or use `addVerbatimExpression()`.
 
 ---
 

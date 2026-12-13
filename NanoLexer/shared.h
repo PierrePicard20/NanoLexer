@@ -21,7 +21,7 @@ struct ParseContext
 	RegularExpression::Arena&	arena;			// of the generator: receives the parsed tree
 	const MacroLookup&			macros;			// used only during the parse: the parser keeps no macro afterwards
 	std::string					postfixMsg;		// appended to each error message
-	const bool					isRule;			// false for a macro, where the trailing context operator '/' and a final '$' are errors
+	const bool					isRule;			// false for a macro, where the anchor '^', the trailing context operator '/' and a final '$' are errors
 	std::size_t					length = 0;		// of the expression parsed
 	std::size_t					readLength = 0;	// read by the scanner so far, up to the end of the current token
 	std::vector<std::string>	errorMessages;	// of this parse
@@ -32,8 +32,9 @@ struct ParseContext
 	// of a rule r/s: the tree of 's', 'lastNode' being the one of 'r'; of a rule r$: a LineEndNode. Null for any other rule
 	// and after a syntax error
 	RegularExpression::BaseLexerTreeNode*	trailingNode = nullptr;
+	bool						atLineStart = false;	// true for a rule ^r
 };
 
 // Parses 'str' with 'context'; errors are in context.errorMessages. Returns the parsed tree (see ParseContext::lastNode);
-// the trailing context of a rule, if any, is in context.trailingNode.
+// the trailing context of a rule, if any, is in context.trailingNode, and its anchor '^' in context.atLineStart.
 RegularExpression::BaseLexerTreeNode* parseString(const char* str, ParseContext& context);

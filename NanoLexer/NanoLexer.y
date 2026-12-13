@@ -101,8 +101,23 @@ int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
 
 %%
 
-/* A rule may have a trailing context, r/s, or end with the anchor '$': both bind looser than alternation. A macro may not. */
+/* A rule may start with the anchor '^', which applies to all that follows. A macro may not. */
 expression :
+  anchorable
+| '^'
+    {
+		if (!ctx.isRule)
+		{
+			yyerror(ctx, "syntax error");
+			YYABORT;
+		}
+		ctx.atLineStart = true;
+    }
+      anchorable
+;
+
+/* A rule may have a trailing context, r/s, or end with the anchor '$': both bind looser than alternation. A macro may not. */
+anchorable :
   alternation								{ ctx.lastNode = $1; }
 | alternation '/'
     {
@@ -475,6 +490,7 @@ RegularExpression::BaseLexerTreeNode* parseString(const char *str, ParseContext&
 	ctx.errorMessages.clear();
 	ctx.lastNode = nullptr;
 	ctx.trailingNode = nullptr;
+	ctx.atLineStart = false;
 	ctx.length = strlen(str);
 	ctx.readLength = 0;
     initLexer();

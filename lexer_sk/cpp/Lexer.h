@@ -82,6 +82,13 @@ namespace NanoLexer
                     _nl_nbRead--;
             }
 
+            // True at the beginning of the input or just after a '\n': a rule ^r can start here.
+            bool _nl_atLineStart() const
+            {
+                auto _nl_pos = _nl_lexer->_nl_start + _nl_nbRead;
+                return _nl_pos == _nl_lexer->_nl_begin || *(_nl_pos - 1) == CharT('\n');
+            }
+
             inline std::basic_string_view<CharT, Traits> getMatchString() const { return _nl_lexer->getMatchString(); }
             inline int getMatchLength() const { return _nl_lexer->getMatchLength(); }
             inline Lexeme getAcceptedLexeme() const { return _nl_lexer->getAcceptedLexeme(); }
@@ -118,7 +125,7 @@ $(LexerContextsMethods)
         // crlfAsNewline: "\r\n" is read as a single '\n' by all the rules. The match string and length keep the '\r'.
         // Beware: the pattern "\r\n" then never matches the text "\r\n"; write '\n' instead.
         $(LexerName)Lexer(const _nl_String& in, bool crlfAsNewline = false)
-            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_crlfAsNewline{ crlfAsNewline }, current{ this }, _nl_saved{ this }
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_crlfAsNewline{ crlfAsNewline }, current{ this }, _nl_saved{ this }
 		{
             _nl_accepted = Lexeme::unknown_;
             current._nl_onCreate();
@@ -190,6 +197,7 @@ $(PrivateMembers)
 
         typename _nl_String::const_iterator _nl_start;   // beginning of the current lexeme
         typename _nl_String::const_iterator _nl_end;     // end of the input
+        const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const bool      _nl_crlfAsNewline;
         Lexeme          _nl_accepted;
         _nl_State       current;

@@ -608,3 +608,29 @@ TEST(DescriptionReaderTest, LineEndAnchorErrorsAreLocated) {
                                          "test.nl(5): end-of-line anchor: r$, r must not match the empty text" }),
               errorsOf("M a$\n%%\n$\na/b$\na*$\n"));
 }
+
+TEST(DescriptionReaderTest, LineStartAnchorMatchesHandBuiltGenerator) {
+    std::string expected;
+    {
+        LexerGenerator handBuilt("ReaderHandBuilt");
+        handBuilt.addMacro("[0-9]", "Digit");
+        handBuilt.addExpression("^{Digit}+$", "number_line");
+        handBuilt.addExpression("^a/b")->addOnMatchCode(" x; ");
+        handBuilt.addExpression("\\^");
+        handBuilt.addExpression("#")->setPushContext("C");
+        handBuilt.newContext("C");
+        handBuilt.addExpression("^c|d")->setPopAction();
+        handBuilt.addExpression("[^c]");
+        expected = debugStringOf(handBuilt);
+    }
+    ASSERT_NE(std::string::npos, expected.find("^->s0;"));
+    auto description = readDescription("Digit [0-9]\n%%\n^{Digit}+$ %name number_line\n^a/b { x; }\n\\^\n# %push C\n%context C\n^c|d %pop\n[^c]\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(expected, debugStringOf(*description.generator));
+}
+
+TEST(DescriptionReaderTest, LineStartAnchorErrorsAreLocated) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(1): syntax error at row 1 in macro 'M'", "test.nl(3): syntax error at row 1",
+                                         "test.nl(4): syntax error at row 3" }),
+              errorsOf("M ^a\n%%\n^\na|^b\n"));
+}

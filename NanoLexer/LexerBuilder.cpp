@@ -182,6 +182,8 @@ namespace RegularExpression
                 str += " accept " + std::to_string(idLex);
             return str;
         };
+        // where a plain rule of a pushed context goes: with two initial states, the next match chooses
+        const std::string startStr = ctx.testsLineStart ? "start" : "s0";
         std::string debug = "s";
         debug += std::to_string(GetId());
         debug += ":";
@@ -206,7 +208,7 @@ namespace RegularExpression
             else if (!ctx.isMainContext)
             {
                 // a plain rule of a pushed context goes back to the start state of its context
-                debug += "->s0" + trailingStr(nextState->getIdLexAccepted());
+                debug += "->" + startStr + trailingStr(nextState->getIdLexAccepted());
             }
             else if (nextState->getIdLexAccepted()>=0)
             {
@@ -228,7 +230,7 @@ namespace RegularExpression
             else if (ctx.isPop(getIdLexAtEnd()))
                 debug += "pop";
             else
-                debug += ctx.isMainContext ? "accept " + std::to_string(getIdLexAtEnd()) : "s0";
+                debug += ctx.isMainContext ? "accept " + std::to_string(getIdLexAtEnd()) : startStr;
             debug += ";";
         }
         if (getIdLexAccepted() >= 0)
@@ -241,7 +243,7 @@ namespace RegularExpression
             {
                 if (!ctx.isMainContext)
                 {
-                    debug += "else->s0" + trailingStr(getIdLexAccepted());
+                    debug += "else->" + startStr + trailingStr(getIdLexAccepted());
                 }
                 else
                 {
@@ -334,11 +336,11 @@ namespace RegularExpression
         bool declareC = false;
         if (GetId() == 0)
         {
-            // with _nl_matchStart, a transition to state 0 goes on inside a match: it has a label of its own, after the
-            // beginning of the match is recorded
-            auto continues = ctx.withMatchStart && isReferenced();
-            auto withLabel = ctx.withState0 || (isReferenced() && !ctx.withMatchStart);
-            declareC = !withLabel && !continues;
+            // with code to run at the start of a match, a transition to state 0 goes on inside a match: it has a label of
+            // its own, after this code
+            auto continues = ctx.withStartCode() && isReferenced();
+            auto withLabel = ctx.withState0 || (isReferenced() && !ctx.withStartCode());
+            declareC = !withLabel && !continues && !ctx.testsLineStart;   // no goto may jump over an initialization
             if (!declareC)
             {
                 INDENT; scode << "int _nl_c;" << std::endl;
@@ -355,6 +357,19 @@ namespace RegularExpression
                 if (ctx.withMatchStart)
                 {
                     INDENT; scode << "_nl_matchStart = _nl_nbRead;" << std::endl;
+                }
+            }
+            if (ctx.testsLineStart)
+            {
+                INDENT; scode << "if (!_nl_atLineStart()) ";
+                if (ctx.plainStart)
+                    scode << "goto _nl_state" << ctx.plainStart->GetId() << ";" << std::endl;
+                else
+                {
+                    // no rule can match here. As in any state, a character is read before the failure: the unknown text
+                    // is never empty, and the main context still sees the end of the input
+                    scode << (ctx.isMainContext ? "{if (_nl_get()==Traits::eof()) goto _nl_eof; " : "{_nl_get(); ")
+                          << (ctx.withOnFailure ? "goto _nl_fail;}" : "return false;}") << std::endl;
                 }
             }
             if (continues)
@@ -412,7 +427,7 @@ namespace RegularExpression
         }
         auto printTarget = [&](const State* nextState, bool afterCondition) {
             if (nextState->getTransitions().size())
-                scode << "goto _nl_state" << nextState->GetId() << ((ctx.withMatchStart && nextState->GetId() == 0) ? "_continue;" : ";") << std::endl;
+                scode << "goto _nl_state" << nextState->GetId() << ((ctx.withStartCode() && nextState->GetId() == 0) ? "_continue;" : ";") << std::endl;
             else if (nextState->getIdLexAccepted() >= 0)
             {
                 printAction(ctx, scode, nextState->getIdLexAccepted(), afterCondition);
@@ -492,7 +507,7 @@ namespace RegularExpression
                     INDENT; scode << "{" << onMatch << "return true;}" << std::endl;
                 }
             }
-            else if (ctx.withMatchStart)
+            else if (ctx.withStartCode())
             {
                 // c starts the next match, at its position: it is given back, after the action which still sees it
                 INDENT; scode << "{" << onMatch << "_nl_unget(); goto _nl_state0;}" << std::endl;
@@ -548,11 +563,15 @@ namespace RegularExpression
         m_pops = std::move(ctx.m_pops);
         m_mapPush = std::move(ctx.m_mapPush);
         m_giveBacks = std::move(ctx.m_giveBacks);
+        m_plainRules = std::move(ctx.m_plainRules);
+        m_testsLineStart = ctx.m_testsLineStart;
+        m_plainStart = ctx.m_plainStart;
     }
 
-    void LexerContext::setExpRegList(const std::vector<BaseLexerTreeNode*>& list)
+    void LexerContext::setExpRegList(const std::vector<BaseLexerTreeNode*>& list, const std::vector<BaseLexerTreeNode*>& plainRules)
     {
         m_phead = m_arena.make<OrNode>(m_arena, list);
+        m_plainRules = plainRules;
     }
 
     void LexerContext::ComputeLexer()
@@ -632,8 +651,24 @@ namespace RegularExpression
             dfa.push_back({ positions, (short)positions.getAcceptLexId(), acceptAtEnd(positions), {} });
             return index;
         };
-        stateOf(firstPos);
-        dfa[0].idLexAccepted = -1;     // the initial state accepts nothing
+        // An initial state accepts nothing: no character has been read. When its positions accept a rule (a*), the state
+        // reached later with the same positions does accept it: it is another state.
+        auto initialStateOf = [&](const PositionSet& positions) {
+            if (positions.getAcceptLexId() < 0)
+                return stateOf(positions);
+            dfa.push_back({ positions, -1, acceptAtEnd(positions), {} });
+            return (int)dfa.size() - 1;
+        };
+        const bool hasAnchor = m_plainRules.size() < (size_t)m_lexemeCount;
+        initialStateOf(firstPos);     // state 0, with all the rules
+        int plainInitial = 0;         // with the rules without '^'
+        if (hasAnchor)
+        {
+            PositionSet plainPos;
+            for (auto* rule : m_plainRules)
+                plainPos.insert(rule->getFirstPos().begin(), rule->getFirstPos().end());
+            plainInitial = initialStateOf(plainPos);
+        }
         for (size_t s = 0; s < dfa.size(); s++)
         {
             const PositionSet positions = dfa[s].positions;     // stateOf() may move dfa
@@ -687,7 +722,7 @@ namespace RegularExpression
             blockCount = signatures.size();
         }
 
-        // 4 - The minimal DFA: one state per block reachable from the initial state. The targets of a block are listed
+        // 4 - The minimal DFA: one state per block reachable from the initial states. The targets of a block are listed
         // in increasing order of their first character, with the classes leading to each.
         std::vector<int> representative(blockCount, -1);
         for (int s = 0; s < dead; s++)
@@ -696,12 +731,18 @@ namespace RegularExpression
                 representative[block[s]] = s;
         }
         std::vector<std::vector<std::pair<int, std::vector<int>>>> targets(blockCount);
-        std::vector<int> order;     // breadth first from the initial state
+        std::vector<int> order;     // breadth first from the initial states
         {
             std::vector<bool> visited(blockCount, false);
             std::queue<int> toVisit;
-            toVisit.push(block[0]);
-            visited[block[0]] = true;
+            for (int initial : { 0, plainInitial })
+            {
+                // nothing can match from the dead state: there is no state to make
+                if (visited[block[initial]] || (initial != 0 && block[initial] == block[dead]))
+                    continue;
+                toVisit.push(block[initial]);
+                visited[block[initial]] = true;
+            }
             while (!toVisit.empty())
             {
                 int b = toVisit.front();
@@ -743,6 +784,16 @@ namespace RegularExpression
                 const auto& dfaState = dfa[representative[b]];
                 m_states.push_back(std::make_unique<State>((short)m_states.size(), dfaState.idLexAccepted, dfaState.idLexAtEnd));
                 blockState[b] = m_states.back().get();
+            }
+        }
+        // the two initial states may be equivalent, when the rules ^r never win: then there is nothing to test
+        m_testsLineStart = block[plainInitial] != block[0];
+        if (m_testsLineStart)
+        {
+            if (auto* plainStart = blockState[block[plainInitial]])
+            {
+                plainStart->addReference();
+                m_plainStart = plainStart;
             }
         }
 
@@ -849,7 +900,7 @@ namespace RegularExpression
         int cpt = 0;
         auto isMainContext = m_isMain;
 
-        EmissionContext ctx{ m_isMain, m_pops, m_mapPush, m_giveBacks, id2OnMatchCode };
+        EmissionContext ctx{ m_isMain, m_pops, m_mapPush, m_giveBacks, id2OnMatchCode, m_testsLineStart, m_plainStart };
         ctx.withOnFailure = !onFailure.empty();
         // a rule r/s where only r has a fixed length needs the beginning of its match: in the main context, the one of
         // the lexeme
@@ -865,8 +916,8 @@ namespace RegularExpression
                 if ((idLex >= 0) && state->getTransitions().size() && !ctx.isPop(idLex))
                 {
                     // a pushing rule gives the character back and the pushed context reads it: state0 follows the push.
-                    // So does a rule r/s, and any rule when the next match has to know its beginning
-                    auto givesBack = ctx.isPush(idLex) || ctx.withMatchStart || ctx.findGiveBack(idLex);
+                    // So does a rule r/s, and any rule when code runs at the start of the next match
+                    auto givesBack = ctx.isPush(idLex) || ctx.withStartCode() || ctx.findGiveBack(idLex);
                     (state->GetId() == 0 || givesBack ? ctx.withState0 : ctx.withNoread) = true;
                 }
                 // a plain or pushing rule r$ at the end of the input: the next match finds nothing to read
@@ -936,7 +987,10 @@ namespace RegularExpression
     {
         std::string debug;
         const std::map<int, std::string> noCode;    // the actions are not shown
-        EmissionContext ctx{ m_isMain, m_pops, m_mapPush, m_giveBacks, noCode };
+        EmissionContext ctx{ m_isMain, m_pops, m_mapPush, m_giveBacks, noCode, m_testsLineStart, m_plainStart };
+        // the initial state at the beginning of a line, and anywhere else
+        if (m_testsLineStart)
+            debug += "^->s0;else->" + (m_plainStart ? "s" + std::to_string(m_plainStart->GetId()) : std::string("fail")) + ";\n";
         for (const auto& state : getStates())
         {
             if (state->getTransitions().size())

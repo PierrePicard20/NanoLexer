@@ -76,6 +76,7 @@ namespace NanoLexer
 			RegularExpression::BaseLexerTreeNode*	tree = nullptr;	// parsed 'expr', in the generator's arena; incomplete after a syntax error
 			RegularExpression::BaseLexerTreeNode*	trailingTree = nullptr;	// of a rule r/s: its 's', 'tree' being its 'r'; of a rule r$: the line end; else null
 			const RegularExpression::GiveBack*	giveBack = nullptr;	// how 's' is given back, in the arena; set with 'trailingTree'
+			bool	atLineStart = false;	// rule ^r, 'tree' being its 'r'
 		};
 
 		LexerGenerator(const std::string& name, bool throwEarly=false);
@@ -91,6 +92,8 @@ namespace NanoLexer
 		// next match ('\/', "/" between quotes or '/' inside brackets is an ordinary character).
 		// "r$" matches 'r' only at the end of a line or of the input ('$' is an ordinary character when it is not the last
 		// one of the expression).
+		// "^r" matches 'r' only at the beginning of a line or of the input ('\^', "^" between quotes or a verbatim
+		// expression is an ordinary character; elsewhere in an expression, an unescaped '^' is an error).
 		Expression* addExpression(const std::string& expr, const std::string& name="");
 
 		// Name generated for an unnamed expression whose name does not depend on its position: the expression itself
@@ -258,8 +261,9 @@ namespace NanoLexer
 
 		// Parses 'expr', resolving macro references with this generator's macros; syntax errors are added to the
 		// error messages, suffixed with 'postfixMsg'. Never returns null. 'trailingTree' receives the
-		// trailing context of a rule, or null if it has none; without it (a macro), a trailing context or a final '$' is an error.
-		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree = nullptr);
+		// trailing context of a rule, or null if it has none; without it (a macro), an anchor or a trailing context is an error.
+		// 'atLineStart', if given, tells whether the rule starts with the anchor '^'.
+		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree = nullptr, bool* atLineStart = nullptr);
 
 		void closeContext();
 	};

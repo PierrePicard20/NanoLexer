@@ -53,6 +53,8 @@ The `example/` directory is a standalone consumer project (`find_package(NanoLex
 
 **End of line** (`r$`): `s` is a `LineEndNode`, a `\n` given back as any trailing context (`back 1`). The end of the input is not a character and is in no set: a state whose positions contain a `LineEndNode` also accepts the rule there (`State::getIdLexAtEnd()`, `eof->` in the debug string), with nothing to give back (`_nl_unget()` must not follow `Traits::eof()`).
 
+**Beginning of line** (`^r`): a context with such rules has two initial states, `s0` (all the rules) and one without the `^` rules (`^->s0;else->s1;` or `else->fail;` in the debug string, where `->start` is the next match of a pushed context). `_nl_atLineStart()` chooses at `_nl_state0`, when a match starts; a transition back to `s0` inside a match goes to `_nl_state0_continue`. This choice is emitted only in the contexts that need it. An initial state accepts nothing: if its positions accept a rule (`a*`), the state reached later with the same positions is another one.
+
 **Skeleton templates**: `lexer_sk/<language>/` (only `cpp/Lexer.h` today) contains template files with placeholders such as `$(LexerName)`, `$(LexemeNames)`, `$(LexerContextsMethods)`, `$(OnCreate)`, `$(PublicMembers)`. `generateFiles(language, outputPath)` looks up `lexer_sk/` **next to the running executable** and writes `<LexerName><skeleton filename>` to a path **relative to the executable's directory**. That's why every executable target that generates lexers has a POST_BUILD step copying `lexer_sk/` beside it; the installed package exposes `NanoLexer_LEXER_SK_DIR` for consumers.
 
 ## Tests
