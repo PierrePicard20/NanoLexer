@@ -364,3 +364,61 @@ TEST(ErrorTest, LettersOnlyExpressionNamedLikePredefinedLexeme) {
     lexGen.addExpression("eof")->setPopAction();    // not a lexeme: no conflict outside the main context
     ASSERT_NE(nullptr, lexGen.getExpression("eof"));
 }
+
+static std::string expressionError(const std::string& expr)
+{
+    LexerGenerator lexGen("test");
+    lexGen.addExpression(expr, "myExpression");
+    auto errors = generationErrors(lexGen);
+    return errors.size() == 1 ? errors[0] : std::to_string(errors.size()) + " errors";
+}
+
+// '/' is an operator: one per rule, at its top level, between two expressions
+TEST(ErrorTest, TrailingContextSyntaxErrors) {
+    ASSERT_EQ("syntax error at row 4 in expression 'myExpression'", expressionError("a/b/c"));
+    ASSERT_EQ("syntax error at row 5 in expression 'myExpression'", expressionError("a*/b/c*"));
+    ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("(a/b)"));
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("/x"));
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("/\\*"));
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("x/"));
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("/"));
+}
+
+TEST(ErrorTest, TrailingContextInMacroIsASyntaxError) {
+    LexerGenerator lexGen("test", true);
+    CHECK_NANOLEXEREXCEPTION(lexGen.addMacro("a/b", "myMacro"), "syntax error at row 2 in macro 'myMacro'");
+}
+
+TEST(ErrorTest, VariableTrailingContext) {
+    const std::string expected = "variable trailing context: r or s must have a fixed length in expression 'myExpression'";
+    for (std::string expr : { "a+/b+", "a+/b*", "a+/b?", "a+/b{2,}", "a+/b{1,2}", "a+/(b|cd)", "(a|bc)/d+", "ab?/cd?" })
+        ASSERT_EQ(expected, expressionError(expr)) << expr;
+}
+
+// the lexeme would have a length of 0
+TEST(ErrorTest, TrailingContextAfterEmptyText) {
+    const std::string expected = "trailing context: r must not match the empty text in expression 'myExpression'";
+    for (std::string expr : { "a*/b", "a?/b", "a{0,2}/b", "(a*|b)/c", "a*b*/c" })
+        ASSERT_EQ(expected, expressionError(expr)) << expr;
+}
+
+TEST(ErrorTest, TrailingContextWithMacrosOfVariableLength) {
+    LexerGenerator lexGen("test");
+    lexGen.addMacro("a+", "A");
+    lexGen.addExpression("{A}/b{A}", "myExpression");
+    ASSERT_EQ(std::vector<std::string>{ "variable trailing context: r or s must have a fixed length in expression 'myExpression'" }, generationErrors(lexGen));
+}
+
+// without throwEarly, an expression or a macro without any valid part is reported when generateLexer() ends, not by a crash
+TEST(ErrorTest, ExpressionWithoutTreeIsCollected) {
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("|a"));
+
+    LexerGenerator lexGen("test");
+    lexGen.addMacro("/\\*", "Broken");
+    lexGen.addExpression("{Broken}", "a");
+    lexGen.addExpression("x{Broken}*", "b");
+    lexGen.addExpression("{Broken}/x", "c");
+    lexGen.addExpression("y{Missing}z", "d");
+    std::vector<std::string> expected{ "syntax error at row 1 in macro 'Broken'", "Unknown macro identifier 'Missing' in expression 'd'" };
+    ASSERT_EQ(expected, generationErrors(lexGen));
+}

@@ -18,7 +18,54 @@ namespace RegularExpression
 
     typedef std::unordered_set<CHARSET_TYPE>   SET_CHAR;
 
+    // How a rule r/s gives its trailing context 's' back once r s is matched. Lengths are in characters, as read by
+    // _nl_get(): a character may cover two positions of the input.
+    struct GiveBack
+    {
+        enum class Kind
+        {
+            back,   // the last 'length' characters of the match are given back: 's' has a fixed length
+            keep    // all but the first 'length' characters are given back: only 'r' has a fixed length
+        };
+        Kind    kind;
+        int     length;
+
+        // Nothing when neither r nor s has a fixed length.
+        static std::optional<GiveBack> of(const BaseLexerTreeNode& r, const BaseLexerTreeNode& s);
+
+        // " back N" or " keep N"
+        std::string toDebugString() const;
+        // Statements moving a generated lexer state from the end of the match to the end of r. 'state' is the prefix of
+        // its members (empty for the current state), 'matchStart' the position of the beginning of the match.
+        std::string toCpp(const std::string& state, const std::string& matchStart) const;
+    };
+    typedef std::map<int, GiveBack> GiveBacks;   // by lexeme id, for the rules r/s of a context
+
     class LexerContext;
+    // What the code and the debug string of a state need to know about its context.
+    struct EmissionContext
+    {
+        bool                                    isMainContext;
+        const std::set<int>&                    pops;               // lexeme ids of the pop rules
+        const std::map<int, LexerContext*>&     pushCtx;            // lexeme id => context to be pushed
+        const GiveBacks&                        giveBacks;
+        const std::map<int, std::string>&       id2OnMatchCode;
+        // for the generated code only
+        bool    withOnFailure = false;      // the context has a failure action, at _nl_fail
+        bool    withState0 = false;         // a match ends with a goto _nl_state0
+        bool    withNoread = false;         // a match ends with a goto _nl_state0_noread
+        bool    withMatchStart = false;     // _nl_matchStart is needed
+
+        inline bool isPop(int idLex) const { return pops.find(idLex) != pops.end(); }
+        inline bool isPush(int idLex) const { return pushCtx.find(idLex) != pushCtx.end(); }
+        // null when the rule has no trailing context
+        inline const GiveBack* findGiveBack(int idLex) const
+        {
+            auto iter = giveBacks.find(idLex);
+            return (iter != giveBacks.end()) ? &iter->second : nullptr;
+        }
+    };
+
     // A state of the minimal DFA of a context. Its transitions are in the order of the generated code: first the ones
     // made of single characters (the cases of a switch), then the others; a transition on WholeSet is the "else" (all
     // the characters not taken by the transitions before it) and comes last. A condition may include characters of the
@@ -30,13 +77,13 @@ namespace RegularExpression
         short       m_idLexAccepted;      // -1 if none
         short       m_nbRef;
 
-        void printAction(bool isMainContext, std::ostringstream& scode, const State* nextState, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withOnFailure) const;
+        void printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState) const;
     public:
         State(short id, short acceptLex);
         State(const State&) = delete;
 
         inline void addTransition(const Set* set, State* next) { m_transitions.emplace_back(set, next); next->m_nbRef++; }
-        std::string toDebugString(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx) const;
+        std::string toDebugString(const EmissionContext& ctx) const;
 
         inline short GetId() const { return m_ident; }
         inline short getIdLexAccepted() const { return m_idLexAccepted; }
@@ -44,7 +91,7 @@ namespace RegularExpression
 
         inline const std::vector<std::pair<const Set*, State*>>& getTransitions() const { return m_transitions; }
 
-        std::string toCpp(bool isMainContext, const std::set<int>& pops, const std::map<int, LexerContext*>& pushCtx, const std::map<int, std::string>& id2OnMatchCode, bool withState0, bool withNoread, bool withOnFailure) const;
+        std::string toCpp(const EmissionContext& ctx) const;
     };
 
     class LexerContext
@@ -58,10 +105,11 @@ namespace RegularExpression
         int             m_lexemeCount;
         std::set<int>   m_pops;     // only for sub contexts, contains lexeme ids
         std::map<int, LexerContext*>    m_mapPush;  // lexeme id => context to be pushed
+        GiveBacks       m_giveBacks;    // how the rules r/s give s back. One per rule, so the accepted lexeme of a state is enough to know it
         std::string     onMatchCode;
 
     public:
-        LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, Arena& arena);
+        LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, const GiveBacks& giveBacks, Arena& arena);
         LexerContext(const LexerContext& ctx) = delete;
         LexerContext(LexerContext&& cts) noexcept;
 

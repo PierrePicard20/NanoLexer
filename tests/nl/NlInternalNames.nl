@@ -12,7 +12,7 @@
 %%
 [a-z]+                          { start++; return getAcceptedLexeme(); }
 [ \n]+                          {}
-/\*         %push Comment
+\/\*         %push Comment
 \"          %push get
 
 %context Comment

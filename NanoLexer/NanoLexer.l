@@ -23,7 +23,7 @@ int prevRowPosition;
 bool verbatim;
 %}
 
-SpecialCharacter    \.|\(|\)|\[|\]|\-|\+|\*|\{|\}|\\|\?|\^|\||,
+SpecialCharacter    \.|\(|\)|\[|\]|\-|\+|\*|\{|\}|\\|\?|\^|\||,|\/
 
 %%
 

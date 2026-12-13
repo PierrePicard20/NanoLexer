@@ -27,6 +27,7 @@ namespace
         generator.addVerbatimExpression("+=", "plusAssign");
         generator.addExpression(".", "any");
         generator.addExpression("\"/*\"", "commentStart")->setPushContext("comment");
+        generator.addExpression("{D}+/(\\.|;)", "wordBeforeSign");
         generator.newContext("comment");
         generator.addExpression("\"*/\"", "commentEnd")->setPopAction();
         generator.addExpression("\\W|[^\\*]", "commentChar");

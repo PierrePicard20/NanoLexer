@@ -18,8 +18,8 @@ namespace
             lexGen.addExpression("\\n", "new_line")
                 ->addOnMatchCode("line++; return getAcceptedLexeme();");
             if (withSlash)
-                lexGen.addExpression("/", "slash");
-            lexGen.addExpression("/\\*", "comment")
+                lexGen.addExpression("\\/", "slash");
+            lexGen.addExpression("\\/\\*", "comment")
                 ->setPushContext("Comment");
 
             lexGen.newContext("Comment");

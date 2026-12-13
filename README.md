@@ -231,7 +231,7 @@ try
     LexerGenerator lexGen("Comments");
 
     // Without a newContext() call, expressions are added to the main context.
-    lexGen.addExpression("/\\*", "multilineComment")  // match the opening '/*'
+    lexGen.addExpression("\\/\\*", "multilineComment") // match the opening '/*'
         ->setPushContext("Comment");                  // push the 'Comment' context
 
     // After newContext(), expressions are added to that context.
@@ -334,6 +334,7 @@ catch (const NanoLexerException& e)
 | `(r)`           | Match the expression `r` |
 | `ab`            | Concatenation: `a` followed by `b` |
 | `a\|b`          | Alternative: either `a` or `b` |
+| `r/s`           | `r`, only when it is followed by `s` (see [Trailing context](#trailing-context)) |
 | `[:alpha:]`     | Alphabetic characters (`[A-Za-z]` in C/ASCII locale) |
 | `[:blank:]`     | Blank characters: space and tab |
 | `[:digit:]`     | Digits, equivalent to `[0-9]` |
@@ -350,9 +351,30 @@ catch (const NanoLexerException& e)
 
 The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
-Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
+Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
 
 > Earlier versions bound `|` tighter than concatenation: `ab|cb` meant `a(b|c)b`. A rule written for that precedence now matches other text, without any error: check the rules that have a sequence on one side of a `|`, and add parentheses where needed.
+
+### Trailing context
+
+`r/s` matches `r` only when it is followed by `s`. The lexeme is `r` only: `s` is given back to the input before the action, the push or the pop of the rule, and the next match starts with it.
+
+```cpp
+lexGen.addExpression("[0-9]+/\\.\\.",    "bound");     // "1..2" gives "1", "..", "2"
+lexGen.addExpression("[0-9]+\\.[0-9]*",  "number");    // "1.5" is a number
+lexGen.addExpression("[0-9]+",           "integer");
+lexGen.addExpression("\\.\\.",           "dots");
+```
+
+- `/` applies to the whole rule: `a|b/c|d` is `(a|b)/(c|d)`. It can appear only once in a rule, and neither inside parentheses nor in a macro.
+- The longest match and the priority between rules use the length of `r` and `s` together: above, `bound` wins over `number` on `1..`, as it reads three characters and not two.
+- `r` or `s` must have a fixed length, the same for all the texts it matches: `a+/bc` and `ab/c+` are valid, `a+/b+` is an error. `*`, `+`, `?`, `{n,}` and `{n,m}` do not have a fixed length, nor does an alternative between texts of different lengths. `r` must not match the empty text (`a*/b` is an error).
+- With the [option](#windows-line-ends) that reads `\r\n` as `\n`, `[a-z]+/\n` gives back the whole `\r\n`.
+- In a pushed context, there is no way back to a shorter match once `s` has started: if `s` fails after its first character, the whole context fails, and its pushing rule with it. With the rules above in a pushed context, `1.x` is fine (`number` matches `1.`), but with only `bound`, `integer` and a rule for `.`, it makes the context fail, where the main context would go back to `1`. A rule whose `s` is a single character does not have this problem.
+
+To match the character `/` itself, write `\/`, `"/"` or `[/]`, or use `addVerbatimExpression()`.
+
+> **Warning: `/` was an ordinary character in earlier versions.** A rule written then with an unescaped `/` either becomes an error (`/\*`: nothing before the `/`), or changes meaning **without any error**: `and/or` now matches `and`, only when `or` follows. Look for `/` in the rules of the lexer, and write `\/` where the character is meant.
 
 ---
 

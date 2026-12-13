@@ -85,7 +85,7 @@ s19:['a'-'z']->s1;else->accept 2;
 
 TEST_F(LexerFixture, Lexer06) {
     std::vector<std::set<int>> pop{ {},  { 2 } };
-    std::vector<strings> exprRegs{ {}, { "[^\\*]+", "\\*", "\\*/" } }; // matches the content of C multiline comment
+    std::vector<strings> exprRegs{ {}, { "[^\\*]+", "\\*", "\\*\\/" } }; // matches the content of C multiline comment
     auto debugStr{ generateDebugStrMultiContext(exprRegs, pop) };
 
     auto expected =
@@ -363,4 +363,91 @@ s1:'|'->s2;
 s2:'b'->accept 1;
 )regexp";
     ASSERT_EQ(expected, generator.getDebugString());
+}
+
+// Trailing context r/s. "back N": s has a fixed length, the last N characters of the match are given back. "keep N": only
+// r has a fixed length, all but the first N characters are given back.
+TEST_F(LexerFixture, TrailingContextGivesBackFixedLengthS) {
+    ASSERT_EQ("s0:'a'->s1;\ns1:'b'->accept 1 back 1;\n", generateDebugStr({ "a/b" }));
+    ASSERT_EQ("s0:'a'->s1;\ns1:'a'->s1;'b'->accept 1 back 1;\n", generateDebugStr({ "a+/b" }));
+}
+
+TEST_F(LexerFixture, TrailingContextKeepsFixedLengthR) {
+    ASSERT_EQ("s0:'a'->s1;\ns1:'b'->s2;\ns2:'b'->s2;else->accept 1 keep 1;\n", generateDebugStr({ "a/b+" }));
+}
+
+TEST_F(LexerFixture, TrailingContextHasTheLowestPrecedence) {
+    auto expected = "s0:['a'-'b']->s1;\ns1:['c'-'d']->accept 1 back 1;\n";
+    ASSERT_EQ(expected, generateDebugStr({ "a|b/c|d" }));
+    ASSERT_EQ(expected, generateDebugStr({ "(a|b)/(c|d)" }));
+}
+
+// The length given back by "x+/s": a wrong length for s changes it, a variable one is an error.
+TEST_F(LexerFixture, FixedLengthOfTrailingContext) {
+    auto givenBack = [this](const std::string& s) {
+        auto debug = generateDebugStr({ "x+/" + s });
+        auto pos = debug.find(" back ");
+        return (pos == std::string::npos) ? std::string() : debug.substr(pos + 6, debug.find(';', pos) - pos - 6);
+    };
+    ASSERT_EQ("1", givenBack("."));
+    ASSERT_EQ("1", givenBack("[^a]"));
+    ASSERT_EQ("1", givenBack("\\d"));
+    ASSERT_EQ("3", givenBack("a[bc]\\w"));
+    ASSERT_EQ("2", givenBack("(ab|c.)"));
+    ASSERT_EQ("6", givenBack("(ab){3}"));
+    ASSERT_EQ("2", givenBack("a{2,2}"));
+    ASSERT_EQ("4", givenBack("a(b|c){2}d"));
+}
+
+// In a pushed context too, and whatever the action of the rule. A pushing rule gives back before the push.
+TEST(LexerDebugString, TrailingContextOfPushingPlainAndPopRules) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression("x+/y")->setPushContext("C");
+    generator.newContext("C");
+    generator.addExpression("a/bc");
+    generator.addExpression("d/e+")->setPopAction();
+    generator.addExpression("f/g")->setPushContext("D");
+    generator.newContext("D");
+    generator.addExpression("h")->setPopAction();
+    generator.generateLexer();
+
+    auto expected =
+R"regexp(s0:'x'->s1;
+s1:'x'->s1;'y'->push C back 1 accept 1;
+s0:'a'->s1;'d'->s2;'f'->s3;
+s1:'b'->s4;
+s2:'e'->s5;
+s3:'g'->push D back 1;
+s4:'c'->s0 back 2;
+s5:'e'->s5;else->pop keep 1;
+s0:'h'->pop;
+)regexp";
+    ASSERT_EQ(expected, generator.getDebugString());
+}
+
+// '/' is an ordinary character inside brackets, escaped, quoted or in a verbatim expression.
+TEST_F(LexerFixture, SlashAsOrdinaryCharacter) {
+    auto expected = "s0:'/'->accept 1;\n";
+    ASSERT_EQ(expected, generateDebugStr({ "[/]" }));
+    ASSERT_EQ(expected, generateDebugStr({ "\\/" }));
+    ASSERT_EQ(expected, generateDebugStr({ "\"/\"" }));
+    ASSERT_EQ("s0:{'!','/'}->accept 1;\n", generateDebugStr({ "[!/]" }));
+    ASSERT_EQ("s0:['!'-'/']->accept 1;\n", generateDebugStr({ "[!-/]" }));
+    ASSERT_EQ("s0:['/'-'9']->accept 1;\n", generateDebugStr({ "[/-9]" }));
+    ASSERT_EQ("s0:}'/'{->accept 1;\n", generateDebugStr({ "[^/]" }));
+
+    NanoLexer::LexerGenerator generator("test");
+    generator.addVerbatimExpression("/");
+    generator.generateLexer();
+    ASSERT_EQ(expected, generator.getDebugString());
+}
+
+// A macro may contain an ordinary '/', and counts as its content in the length of r or s.
+TEST(LexerDebugString, TrailingContextWithMacros) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addMacro("[a-c]", "L");
+    generator.addMacro("[/]\\/", "S");
+    generator.addExpression("{L}+/{S}{L}");
+    generator.generateLexer();
+    ASSERT_EQ("s0:['a'-'c']->s1;\ns1:'/'->s2;['a'-'c']->s1;\ns2:'/'->s3;\ns3:['a'-'c']->accept 1 back 3;\n", generator.getDebugString());
 }

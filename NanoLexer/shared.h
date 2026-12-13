@@ -6,27 +6,31 @@
 #include "LexerTreeNode.h"
 
 // Looks up a macro of the generator whose expression is parsed. Returns false if the macro is unknown; otherwise sets
-// 'tree' to the macro's tree, null if the macro has a syntax error (already reported).
+// 'tree' to the macro's tree.
 using MacroLookup = std::function<bool(const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)>;
 
 // All the state of one parse, passed to the pure Bison parser. Only the Flex scanner keeps global state (its position,
 // verbatim mode and buffer), reset at the start of each parse.
 struct ParseContext
 {
-	ParseContext(RegularExpression::Arena& arena_, const MacroLookup& macros_, const std::string& postfixMsg_)
-		:arena(arena_), macros(macros_), postfixMsg(postfixMsg_)
+	ParseContext(RegularExpression::Arena& arena_, const MacroLookup& macros_, const std::string& postfixMsg_, bool isRule_)
+		:arena(arena_), macros(macros_), postfixMsg(postfixMsg_), isRule(isRule_)
 	{
 	}
 
 	RegularExpression::Arena&	arena;			// of the generator: receives the parsed tree
 	const MacroLookup&			macros;			// used only during the parse: the parser keeps no macro afterwards
 	std::string					postfixMsg;		// appended to each error message
+	const bool					isRule;			// false for a macro, where the trailing context operator '/' is an error
 	std::vector<std::string>	errorMessages;	// of this parse
 	std::string					macroName;		// of the last _MACRO_ token, set by the scanner
 	// the last node built. Once the parse is over, it is the parsed tree; after a syntax error, the last node built
-	// before the error
+	// before the error, or one that matches nothing: never null
 	RegularExpression::BaseLexerTreeNode*	lastNode = nullptr;
+	// of a rule r/s: the tree of 's', 'lastNode' being the one of 'r'. Null for any other rule and after a syntax error
+	RegularExpression::BaseLexerTreeNode*	trailingNode = nullptr;
 };
 
-// Parses 'str' with 'context'; errors are in context.errorMessages. Returns the parsed tree (see ParseContext::lastNode).
+// Parses 'str' with 'context'; errors are in context.errorMessages. Returns the parsed tree (see ParseContext::lastNode);
+// the trailing context of a rule, if any, is in context.trailingNode.
 RegularExpression::BaseLexerTreeNode* parseString(const char* str, ParseContext& context);

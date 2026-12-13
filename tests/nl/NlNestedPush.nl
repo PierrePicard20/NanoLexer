@@ -7,7 +7,7 @@
     int closed = 0;                    // comments closed, counted by the %pop rule of the comment context
 }
 %%
-/\*         %push Comment
+\/\*         %push Comment
 [a-z ]+
 
 %context Comment

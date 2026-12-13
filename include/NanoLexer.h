@@ -10,6 +10,7 @@ namespace RegularExpression
 {
 	class BaseLexerTreeNode;
 	class Arena;
+	struct GiveBack;
 }
 
 namespace NanoLexer
@@ -72,7 +73,9 @@ namespace NanoLexer
 			bool hasMatchCode;	// set by addOnMatchCode(), even with an empty code
 			ActionOnMatch	action;	// default is none
 			std::string		pushedContext;	// valid only when action==ActionOnMatch::push
-			RegularExpression::BaseLexerTreeNode*	tree = nullptr;	// parsed 'expr', in the generator's arena; null after a syntax error
+			RegularExpression::BaseLexerTreeNode*	tree = nullptr;	// parsed 'expr', in the generator's arena; incomplete after a syntax error
+			RegularExpression::BaseLexerTreeNode*	trailingTree = nullptr;	// of a rule r/s: its 's', 'tree' being its 'r'; else null
+			const RegularExpression::GiveBack*	giveBack = nullptr;	// how 's' is given back, in the arena; set with 'trailingTree'
 		};
 
 		LexerGenerator(const std::string& name, bool throwEarly=false);
@@ -84,6 +87,8 @@ namespace NanoLexer
 		// Create a new expression associated with the current context. 'name' is the lexeme name (Lexeme enum element
 		// 'name_'); when empty, an expression made only of letters is its own name ("if" gives 'if_'), any other gets
 		// '_lexeme_N', N counting the expressions added so far. A name is unique within a context.
+		// "r/s" matches 'r' only when it is followed by 's', which is not part of the lexeme and is read again by the
+		// next match ('\/', "/" between quotes or '/' inside brackets is an ordinary character).
 		Expression* addExpression(const std::string& expr, const std::string& name="");
 
 		// Name generated for an unnamed expression whose name does not depend on its position: the expression itself
@@ -250,8 +255,9 @@ namespace NanoLexer
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
 
 		// Parses 'expr', resolving macro references with this generator's macros; syntax errors are added to the
-		// error messages, suffixed with 'postfixMsg'. Returns null after a syntax error.
-		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg);
+		// error messages, suffixed with 'postfixMsg'. Never returns null. 'trailingTree' receives the
+		// trailing context of a rule, or null if it has none; without it (a macro), a trailing context is an error.
+		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree = nullptr);
 
 		void closeContext();
 	};

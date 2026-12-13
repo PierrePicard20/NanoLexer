@@ -103,7 +103,7 @@ namespace NanoLexer
 		return this;
 	}
 
-	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg)
+	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree)
 	{
 		// a macro reference resolves to a macro of this generator only
 		MacroLookup macros = [this](const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)
@@ -114,8 +114,10 @@ namespace NanoLexer
 			tree = macro->tree;
 			return true;
 		};
-		ParseContext context(*arena, macros, postfixMsg);
+		ParseContext context(*arena, macros, postfixMsg, trailingTree != nullptr);
 		auto tree = parseString(expr.c_str(), context);
+		if (trailingTree)
+			*trailingTree = context.trailingNode;
 		addErrorMessages(context.errorMessages);
 		return tree;
 	}
@@ -210,7 +212,23 @@ namespace NanoLexer
 		std::string postfixMsg = " in expression '";
 		postfixMsg += name_;
 		postfixMsg += "'";
-		expreg->tree = parse(expr, postfixMsg);
+		RegularExpression::BaseLexerTreeNode* trailingTree = nullptr;
+		expreg->tree = parse(expr, postfixMsg, &trailingTree);
+		if (trailingTree)
+		{
+			std::vector<std::string> errors;
+			if (expreg->tree->nullable())
+				errors.push_back("trailing context: r must not match the empty text" + postfixMsg);	// a lexeme of length 0
+			auto giveBack = RegularExpression::GiveBack::of(*expreg->tree, *trailingTree);
+			if (!giveBack)
+				errors.push_back("variable trailing context: r or s must have a fixed length" + postfixMsg);
+			if (errors.empty())
+			{
+				expreg->trailingTree = trailingTree;
+				expreg->giveBack = arena->make<RegularExpression::GiveBack>(*giveBack);
+			}
+			addErrorMessages(errors);
+		}
 		return expreg;
 	}
 
@@ -323,6 +341,7 @@ namespace NanoLexer
 		{
 			std::vector<RegularExpression::BaseLexerTreeNode*>  expRegTrees;
 			std::set<int> popIds;
+			RegularExpression::GiveBacks giveBacks;
 			auto& expressions = std::get<1>(context);
 			auto& contextName = std::get<0>(context);
 			auto isMainContext = (contextName == mainContextName);
@@ -373,11 +392,18 @@ namespace NanoLexer
 					exprCases << "case Lexeme::" << expr.first << "_: return \"" << normalizeExpression(iter->second) << "\";";
 				}
 				auto tree = expr.second.tree;
+				auto trailingTree = expr.second.trailingTree;
 				auto concatNode = dynamic_cast<RegularExpression::ConcatNode*>(tree);
 				if (!concatNode)
 				{
 					concatNode = arena->make<RegularExpression::ConcatNode>(*arena);
 					concatNode->addChild(tree);
+				}
+				// the trailing context takes part in the match, then is given back by the generated code
+				if (trailingTree)
+				{
+					concatNode->addChild(trailingTree);
+					giveBacks.emplace(id, *expr.second.giveBack);
 				}
 				concatNode->addChild(arena->make<RegularExpression::EndNode>(*arena, id));
 				expRegTrees.push_back(concatNode);
@@ -388,7 +414,7 @@ namespace NanoLexer
 			// a pushed context returns to its caller only through a pop rule: without one, it can only fail
 			else if (!isMainContext && popIds.empty())
 				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
-			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, *arena));
+			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, giveBacks, *arena));
 			assert(pair.second);
 			auto* context = pair.first->second.get();
 			context->setExpRegList(expRegTrees);

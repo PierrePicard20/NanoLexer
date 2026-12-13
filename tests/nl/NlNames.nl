@@ -5,7 +5,7 @@ while       %name loop
 for         %name for       { return getAcceptedLexeme(); }
 [a-z]+      %name word
 [0-9]+
-/\*         %push Comment   %name comment
+\/\*         %push Comment   %name comment
 \"          %name string    %push String    { return getAcceptedLexeme(); }
 [ ]+                        {}
 

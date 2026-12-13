@@ -36,7 +36,7 @@ void genCppLexer()
         lexGen.addMacro("[0-9]", "Digit");
 
         lexGen.addExpression("{NonDigit}({NonDigit}|{Digit})*", "identifier");
-        lexGen.addExpression("/\\*", "multilineComment")
+        lexGen.addExpression("\\/\\*", "multilineComment")
             ->setPushContext("Comment");
 
         lexGen.newContext("Comment");

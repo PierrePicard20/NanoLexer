@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <set>
 #include <vector>
 #include <map>
@@ -271,6 +272,8 @@ namespace RegularExpression
         virtual void computeLastPos() = 0;
 
         virtual bool nullable() = 0;
+        // The length in characters of every text matched, or nothing when the texts matched may have different lengths.
+        virtual std::optional<int> fixedLength() const = 0;
         virtual BaseLexerTreeNode* clone(Arena& arena) const = 0;
         virtual std::string toDebugString() const = 0;
         virtual int getAcceptLexId() const = 0;
@@ -295,6 +298,7 @@ namespace RegularExpression
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
@@ -319,6 +323,7 @@ namespace RegularExpression
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
@@ -340,6 +345,7 @@ namespace RegularExpression
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
@@ -361,6 +367,7 @@ namespace RegularExpression
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
@@ -382,6 +389,7 @@ namespace RegularExpression
         virtual void computeLastPos() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual std::string toDebugString() const override;
         virtual int getAcceptLexId() const override;
@@ -400,6 +408,7 @@ namespace RegularExpression
         virtual const Set* getValuesSet() = 0;
         virtual bool operator==(const CharValueNode& node) const = 0;
         virtual std::string toCpp(const std::string& varName, bool inverse) const = 0;
+        virtual std::optional<int> fixedLength() const override;    // 1: one character of the set
         virtual int getAcceptLexId() const override;
         int getId() const;
     };
@@ -409,6 +418,8 @@ namespace RegularExpression
         const Set*		m_Val;
     public:
 		LeafNode(Arena& arena, const Set* i);
+        // Stands for an expression that could not be parsed, whose error is reported: it matches nothing.
+        static LeafNode* makeInvalid(Arena& arena);
 
         inline const Set* getVal() const { return m_Val; }
 
@@ -499,6 +510,7 @@ namespace RegularExpression
         virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;
@@ -522,6 +534,7 @@ namespace RegularExpression
         virtual const Set* getValuesSet() override;
 
         virtual bool nullable() override;
+        virtual std::optional<int> fixedLength() const override;
         virtual BaseLexerTreeNode* clone(Arena& arena) const override;
         virtual bool operator==(const CharValueNode& node) const override;
         virtual std::string toCpp(const std::string& varName, bool inverse) const override;

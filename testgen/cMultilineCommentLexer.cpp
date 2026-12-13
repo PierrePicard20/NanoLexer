@@ -19,7 +19,7 @@ void genCMultilineCommentLexer()
         // by default, without having declared a new context, any new expression is added to the main context
         lexGen.addExpression("\\n|(\\r\\n)", "new_line")
             ->addOnMatchCode(actionOnNewLine);
-        lexGen.addExpression("/\\*", "multilineComment")        // when the begining of a multiline C comment is matched, the context 'Comment' is pushed.
+        lexGen.addExpression("\\/\\*", "multilineComment")        // when the begining of a multiline C comment is matched, the context 'Comment' is pushed.
             ->setPushContext("Comment");
 
         // after the declaration of a new context (with the method newContext() below), any new expression is added to that context

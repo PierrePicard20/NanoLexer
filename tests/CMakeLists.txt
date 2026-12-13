@@ -23,6 +23,7 @@ set (SRCS
 	ArenaLeakTestCase.cpp
 	SetToCppTestCase.cpp
 	CrlfAsNewlineTestCase.cpp
+	TrailingContextTestCase.cpp
 	)
 
 set (HEADERS
@@ -74,6 +75,10 @@ set (NL_LEXERS
 	NlCrlfPush
 	NlCrlfSkipOne
 	NlCrlfRollback
+	NlTrailing
+	NlTrailingContexts
+	NlTrailingRollback
+	NlTrailingCrlf
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

@@ -261,7 +261,7 @@ TEST(DescriptionReaderTest, ContextsMatchHandBuiltGenerator) {
     {
         LexerGenerator handBuilt("ReaderContextsHandBuilt", true);
         handBuilt.addExpression("[a-z]+");
-        handBuilt.addExpression("/\\*")->setPushContext("Comment")->addOnMatchCode(" return getAcceptedLexeme(); ");
+        handBuilt.addExpression("\\/\\*")->setPushContext("Comment")->addOnMatchCode(" return getAcceptedLexeme(); ");
         handBuilt.addExpression("\"\\\"\"")->setPushContext("String");
         handBuilt.newContext("Comment");
         handBuilt.addExpression("[^\\*]+");
@@ -280,7 +280,7 @@ TEST(DescriptionReaderTest, ContextsMatchHandBuiltGenerator) {
 R"nl(%name ReaderContextsParsed
 %%
 [a-z]+
-/\*     %push Comment   { return getAcceptedLexeme(); }
+\/\*     %push Comment   { return getAcceptedLexeme(); }
 "\""    %push String
 <<UNKNOWN>>             { return getAcceptedLexeme(); }
 
@@ -499,7 +499,7 @@ TEST(DescriptionReaderTest, NamedRulesMatchHandBuiltGenerator) {
         LexerGenerator handBuilt("ReaderHandBuilt");
         handBuilt.addExpression("[a-z]+", "word");
         handBuilt.addExpression("if");
-        handBuilt.addExpression("/\\*", "comment")->setPushContext("C");
+        handBuilt.addExpression("\\/\\*", "comment")->setPushContext("C");
         handBuilt.addExpression("\\\"", "string")->setPushContext("C")->addOnMatchCode(" x; ");
         handBuilt.addExpression("[0-9]+");
         handBuilt.addExpression("\\(", "open")->setPushContext("C")->addOnMatchCode(" y; ");
@@ -508,7 +508,7 @@ TEST(DescriptionReaderTest, NamedRulesMatchHandBuiltGenerator) {
         handBuilt.addExpression("end")->setPopAction();
         expected = debugStringOf(handBuilt);
     }
-    auto description = readDescription("%%\n[a-z]+ %name word\nif\n/\\* %push C %name comment\n\\\" %name string %push C { x; }\n"
+    auto description = readDescription("%%\n[a-z]+ %name word\nif\n\\/\\* %push C %name comment\n\\\" %name string %push C { x; }\n"
                                        "[0-9]+\n\\( %push C %name open { y; }\n\\[ %name bracket %push C\n%context C\nend %pop\n", "test.nl");
     ASSERT_EQ(std::vector<std::string>{}, description.errors);
     ASSERT_NE(nullptr, description.generator->getExpression("end"));   // getExpression() only finds the rules of the last context
@@ -554,4 +554,31 @@ TEST(DescriptionReaderTest, WordRuleNamedLikePredefinedLexemeIsLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): Generated lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_', give the expression a name" },
               errorsOf("%%\nunknown\n"));
     ASSERT_EQ(std::vector<std::string>{}, errorsOf("%%\nabc\neof %name endOfFile\n"));
+}
+
+TEST(DescriptionReaderTest, TrailingContextMatchesHandBuiltGenerator) {
+    std::string expected;
+    {
+        LexerGenerator handBuilt("ReaderHandBuilt");
+        handBuilt.addMacro("[0-9]", "Digit");
+        handBuilt.addExpression("{Digit}+/\\.\\.", "bound");
+        handBuilt.addExpression("if/\\(")->addOnMatchCode(" x; ");
+        handBuilt.addExpression("[/]|\\/=|\"//\"");
+        handBuilt.addExpression("<+/[a-z]")->setPushContext("C");
+        handBuilt.newContext("C");
+        handBuilt.addExpression("a/b+");
+        handBuilt.addExpression("c|d/e")->setPopAction();
+        expected = debugStringOf(handBuilt);
+    }
+    auto description = readDescription("Digit [0-9]\n%%\n{Digit}+/\\.\\. %name bound\nif/\\( { x; }\n[/]|\\/=|\"//\"\n<+/[a-z] %push C\n"
+                                       "%context C\na/b+\nc|d/e %pop\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(expected, debugStringOf(*description.generator));
+}
+
+TEST(DescriptionReaderTest, TrailingContextErrorsAreLocated) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(1): syntax error at row 2 in macro 'M'", "test.nl(3): syntax error at row 1",
+                                         "test.nl(4): variable trailing context: r or s must have a fixed length",
+                                         "test.nl(5): trailing context: r must not match the empty text" }),
+              errorsOf("M a/b\n%%\n/\\*\na+/b+\na*/b\n"));
 }

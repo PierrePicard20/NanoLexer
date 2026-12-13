@@ -10,7 +10,7 @@
 }
 %%
 \n|(\r\n)                   { line++; row = 1; nbCharToSubstract = 0; return getAcceptedLexeme(); }
-/\*         %push Comment   { comments.push_back(std::string(getMatchString())); row += getMatchLength() - nbCharToSubstract; nbCharToSubstract = 0; return getAcceptedLexeme(); }
+\/\*         %push Comment   { comments.push_back(std::string(getMatchString())); row += getMatchLength() - nbCharToSubstract; nbCharToSubstract = 0; return getAcceptedLexeme(); }
 
 %context Comment
 \n|(\r\n)                   { line++; row = 1; nbCharToSubstract = getMatchLength(); }

@@ -93,11 +93,29 @@ int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
 %type <character> char_literal
 %type <number> integer
 %type <node> alternation concatenation postfix atom
-%type <interval> single_char
+%type <interval> single_char set_char
 %type <set> class_char
 %type <charset> l_charset charset
 
 %%
+
+/* A rule may have a trailing context, r/s: '/' binds looser than alternation. A macro may not. */
+expression :
+  alternation								{ ctx.lastNode = $1; }
+| alternation '/'
+    {
+		if (!ctx.isRule)
+		{
+			yyerror(ctx, "syntax error");
+			YYABORT;
+		}
+    }
+                  alternation
+    {
+		ctx.lastNode = $1;
+		ctx.trailingNode = $4;
+    }
+;
 
 /* From the loosest to the tightest: alternation, concatenation, postfix operators, atoms. */
 alternation :
@@ -243,6 +261,12 @@ integer:
 |	        _INT_DIGIT_  	{ $$ = $1-'0'; }
 ;
 
+/* inside brackets, '/' is an ordinary character */
+set_char :
+  single_char
+| '/'									{ $$ = ctx.arena.make<RegularExpression::Interval>('/', '/'); }
+;
+
 l_charset :
   l_charset charset
 	{
@@ -253,14 +277,14 @@ l_charset :
 ;
 
 charset :
-  single_char
+  set_char
     {
 		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
 		multiInterval->addInterval(*$1);
 		$$ = multiInterval;
 	}
 | class_char							{ $$ = charsetOf(ctx, $1); }
-| single_char '-' single_char
+| set_char '-' set_char
 	{
 		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
 		multiInterval->addInterval(RegularExpression::Interval($1->getMin(), $3->getMin()));
@@ -303,8 +327,7 @@ RegularExpression::BaseLexerTreeNode* findMacro(ParseContext& ctx)
 	RegularExpression::BaseLexerTreeNode* tree = nullptr;
 	if (ctx.macros(ctx.macroName, tree))
 	{
-		// a macro with a syntax error has no tree: its error is already reported
-		return tree ? tree->clone(ctx.arena) : nullptr;
+		return tree->clone(ctx.arena);
 	}
 	else
 	{
@@ -312,7 +335,7 @@ RegularExpression::BaseLexerTreeNode* findMacro(ParseContext& ctx)
 		msg += ctx.macroName;
 		msg += "'";
 		addParsingErrorMessage(ctx, msg);
-		return nullptr;
+		return RegularExpression::LeafNode::makeInvalid(ctx.arena);
 	}
 }
 
@@ -339,7 +362,7 @@ RegularExpression::BaseLexerTreeNode* createRangeMin(ParseContext& ctx, RegularE
 		result->addChild(arena.make<RegularExpression::PlusNode>(arena, expReg));
 		return result;
 	}
-	return nullptr;
+	return RegularExpression::LeafNode::makeInvalid(arena);
 }
 
 RegularExpression::BaseLexerTreeNode* createRangeMinMax(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int min, int max)
@@ -384,7 +407,7 @@ RegularExpression::BaseLexerTreeNode* createRangeMinMax(ParseContext& ctx, Regul
 			return arena.make<RegularExpression::ConcatNode>(arena, concatVector);
 		}
 	}
-	return nullptr;
+	return RegularExpression::LeafNode::makeInvalid(arena);
 }
 
 RegularExpression::BaseLexerTreeNode* createRepeat(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* expReg, int count)
@@ -413,7 +436,7 @@ RegularExpression::BaseLexerTreeNode* createRepeat(ParseContext& ctx, RegularExp
 			return arena.make<RegularExpression::ConcatNode>(arena, result);
 		}
 	}
-	return nullptr;
+	return RegularExpression::LeafNode::makeInvalid(arena);
 }
 
 void yyerror(ParseContext& ctx, const char*s)
@@ -439,6 +462,7 @@ RegularExpression::BaseLexerTreeNode* parseString(const char *str, ParseContext&
 {
 	ctx.errorMessages.clear();
 	ctx.lastNode = nullptr;
+	ctx.trailingNode = nullptr;
     initLexer();
     auto buffer = yy_scan_string(str);
 #if YYDEBUG
@@ -453,5 +477,11 @@ RegularExpression::BaseLexerTreeNode* parseString(const char *str, ParseContext&
 	fclose( traceFile );
 #endif
 	yy_delete_buffer(buffer);
+	// a second '/' is found after the first trailing context has been parsed
+	if (!ctx.errorMessages.empty())
+		ctx.trailingNode = nullptr;
+	// nothing has been built before the syntax error
+	if (!ctx.lastNode)
+		ctx.lastNode = RegularExpression::LeafNode::makeInvalid(ctx.arena);
     return ctx.lastNode;
 }

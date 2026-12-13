@@ -85,7 +85,7 @@ namespace RegularExpression
     ConcatNode::ConcatNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children)
         :BaseLexerTreeNode(arena), m_Children(children.begin(), children.end(), arena.resource())
     {
-        assert(m_Children[0]);
+        assert(m_Children.empty() || m_Children[0]);    // empty for the required part of a{0,n}
     }
 
     void ConcatNode::addChild(BaseLexerTreeNode*	child)
@@ -101,6 +101,19 @@ namespace RegularExpression
                 return false;
         }
         return true;
+    }
+
+    std::optional<int> ConcatNode::fixedLength() const
+    {
+        int total = 0;
+        for (const auto* child : m_Children)
+        {
+            auto length = child->fixedLength();
+            if (!length)
+                return std::nullopt;
+            total += *length;
+        }
+        return total;
     }
 
     BaseLexerTreeNode* ConcatNode::clone(Arena& arena) const
@@ -228,6 +241,19 @@ namespace RegularExpression
         return false;
     }
 
+    std::optional<int> OrNode::fixedLength() const
+    {
+        std::optional<int> common;
+        for (const auto* child : m_Children)
+        {
+            auto length = child->fixedLength();
+            if (!length || (common && *common != *length))
+                return std::nullopt;
+            common = length;
+        }
+        return common;
+    }
+
     BaseLexerTreeNode* OrNode::clone(Arena& arena) const
     {
         auto node = arena.make<OrNode>(arena);
@@ -315,6 +341,11 @@ namespace RegularExpression
         return true;
     }
 
+    std::optional<int> OptionNode::fixedLength() const
+    {
+        return std::nullopt;
+    }
+
     BaseLexerTreeNode* OptionNode::clone(Arena& arena) const
     {
         return arena.make<OptionNode>(arena, m_pChild->clone(arena));
@@ -373,6 +404,11 @@ namespace RegularExpression
     bool PlusNode::nullable()
     {
         return m_pChild->nullable();
+    }
+
+    std::optional<int> PlusNode::fixedLength() const
+    {
+        return std::nullopt;
     }
 
     BaseLexerTreeNode* PlusNode::clone(Arena& arena) const
@@ -459,6 +495,11 @@ namespace RegularExpression
         return true;
     }
 
+    std::optional<int> StarNode::fixedLength() const
+    {
+        return std::nullopt;
+    }
+
     BaseLexerTreeNode* StarNode::clone(Arena& arena) const
     {
         return arena.make<StarNode>(arena, m_pChild);
@@ -495,6 +536,11 @@ namespace RegularExpression
         :CharValueNode(arena), m_Val(i)
 	{
 	}
+
+    LeafNode* LeafNode::makeInvalid(Arena& arena)
+    {
+        return arena.make<LeafNode>(arena, EmptySet::get());
+    }
 
     bool LeafNode::nullable()
     {
@@ -729,6 +775,11 @@ namespace RegularExpression
         return false;
     }
 
+    std::optional<int> EndNode::fixedLength() const
+    {
+        return 0;
+    }
+
     BaseLexerTreeNode* EndNode::clone(Arena& arena) const
     {
         return arena.make<EndNode>(arena, m_idLexAccepted);
@@ -802,6 +853,11 @@ namespace RegularExpression
     bool EmptyNode::nullable()
     {
         return true;
+    }
+
+    std::optional<int> EmptyNode::fixedLength() const
+    {
+        return 0;
     }
 
     BaseLexerTreeNode* EmptyNode::clone(Arena& arena) const
@@ -1831,6 +1887,11 @@ namespace RegularExpression
     {
         id = nextId;
         nextId++;
+    }
+
+    std::optional<int> CharValueNode::fixedLength() const
+    {
+        return 1;
     }
 
     int CharValueNode::getAcceptLexId() const
