@@ -1,8 +1,7 @@
 # Support the end-of-line anchor `r$`
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
-Blocked by: 01, [newline-option 01](../../newline-option/issues/01-read-crlf-as-newline.md)
 
 ## Problem
 
@@ -25,31 +24,62 @@ Split from [01](01-anchors-and-trailing-context.md), which gives the motivation 
 *Syntax*
 - An unescaped, unquoted `$` that is the last character of a rule is the anchor. It applies to the whole rule: `a|b$` is `(a|b)$`.
 - Anywhere else `$` stays an ordinary character, including in the middle of a rule (`a$|b`) and just before a closing parenthesis, as in Flex. It is also ordinary when escaped, quoted, inside brackets, or in a verbatim expression.
-- Errors: `$` together with `/` in a rule, a final `$` in a macro, `$` or `^$` alone, and an `r` that can match the empty text (`a*$`), which would give a lexeme of length 0.
+- This holds before a `/` too: in `a$/b`, the `$` is not the last character, so it is ordinary and the rule is `a\$/b`.
+- Errors: a final `$` in a rule that has a trailing context (`a/b$`), a final `$` in a macro, `$` or `^$` alone, and an `r` that can match the empty text (`a*$`), which would give a lexeme of length 0.
 
 *Matching*
 - `r$` matches `r` when it is followed by `\n` or by the end of the input. The line end is not part of the lexeme: it is given back and read again.
 - `\r\n` is a line end only through the option of newline-option 01, which makes it a single `\n`. `$` has no `\r` handling of its own: with the option off, `a$` does not match before `\r\n`.
 - In the longest match, the line end counts as one character, **the end of the input too**. So `[a-z]+$` wins over `[a-z]+` in both cases, whatever the order of the rules. At equal length (`abc$` and `abc\n`), the first rule wins, as usual.
 - It works in every context. In a pushed context at the end of the input, a pop rule `r$` succeeds: a `//` comment ended by `[^\n]+$` as a pop rule is recognized on a last line without newline. A plain rule runs its action, then the context fails at the end of the input as today.
+- A pushing rule `r$` gives the line end back first, so the pushed context reads the `\n`. At the end of the input, the pushed context has nothing to read and fails, so the push fails as any other: no special case.
+- The end of the input is not a character: no set contains it, neither `.`, `[^a]` nor the set of all the characters.
+- When `r` itself can end with `\n`, the longest match decides: `(a\n?)$` on `a\n` at the end of the input gives `a\n`, not `a`.
 
 **Key interfaces:**
-- The giving back of a trailing context, from 01.
-- The automaton needs a transition on the end of the input, outside the range of the characters (see [unicode 01](../../unicode/issues/01-code-points-beyond-latin1.md)). States that differ only by it must not be merged by the minimization.
+- The giving back of a trailing context (`GiveBack`), from 01. It assumes one length per rule, known from the accepted lexeme alone. This no longer holds: `$` gives back one character after a `\n`, and nothing at the end of the input, where `_nl_unget()` must not be called.
+- A state can both accept `r$` (a `\n` was read, to be given back) and have a transition on the end of the input that accepts the same rule with nothing to give back, as in `(a\n?)$`. The transition wins, as it is the longer match.
+- The automaton needs a transition on the end of the input, outside the range of the characters (see [unicode 01](../../unicode/issues/01-code-points-beyond-latin1.md)). States that differ only by it must not be merged by the minimization. Negated sets and the whole set are tested by exclusion when the automaton is built, so they would contain any value outside the range: the end of the input needs its own treatment there, and in the final "else" of a state.
 - The debug string shows this transition. The notation is free.
 
 **Acceptance criteria:**
-- [ ] DFA tests: debug strings of `a$`, and of `[a-z]+$` beside `[a-z]+`
-- [ ] `[a-z]+$` beside `[a-z]+`, declared in either order: the `$` rule wins before `\n` and at the end of the input, the plain rule wins in the middle of a line
-- [ ] With the newline option on, the `$` rule also wins before `\r\n`, and `.+$` on `abc\r\n` gives `abc`; with it off, `[a-z]+$` does not match before `\r\n`
-- [ ] A pop rule `r$` succeeds before `\n` and at the end of the input; the `\n` is read by the main context
-- [ ] `a$|b`, `\$`, `"$"`, `[$]` and a verbatim `$` match the character `$`
-- [ ] Each error listed above is reported and names the rule or the macro
-- [ ] The existing rules ending with a literal `$` (`[0-9]+$` in the `LexerFixture` tests `Lexer02` and `Lexer03`) become `[0-9]+\$`, with unchanged expected strings
-- [ ] A `.nl` description using `$` reads to the same debug string as the hand-built generator
-- [ ] A lexer without `$` rule has the same generated code and debug string as before
-- [ ] The README documents `$`, and warns that an existing rule ending with a literal `$` changes meaning **without any error**
+- [x] DFA tests: debug strings of `a$`, and of `[a-z]+$` beside `[a-z]+`
+- [x] `[a-z]+$` beside `[a-z]+`, declared in either order: the `$` rule wins before `\n` and at the end of the input, the plain rule wins in the middle of a line
+- [x] With the newline option on, the `$` rule also wins before `\r\n`, and `.+$` on `abc\r\n` gives `abc`; with it off, `[a-z]+$` does not match before `\r\n`
+- [x] A pop rule `r$` succeeds before `\n` and at the end of the input; the `\n` is read by the main context
+- [x] `(a\n?)$` on `a\n` at the end of the input gives `a\n`; on `a\nb` it gives `a`; in the main context and in a pushed context
+- [x] A pushing rule `r$`: the pushed context reads the `\n`; at the end of the input the push fails, and a shorter lexeme already accepted is returned
+- [x] Beside a `$` rule, a rule using `.` or `[^a]` does not match the end of the input
+- [x] `a$|b`, `a$/b`, `(a$)`, `\$`, `"$"`, `[$]` and a verbatim `$` match the character `$`
+- [x] Each error listed above is reported and names the rule or the macro
+- [x] The existing rules ending with a literal `$` (`[0-9]+$` in the `LexerFixture` tests `Lexer02` and `Lexer03`) become `[0-9]+\$`, with unchanged expected strings
+- [x] A `.nl` description using `$` reads to the same debug string as the hand-built generator
+- [x] A lexer without `$` rule has the same generated code and debug string as before
+- [x] The README documents `$`, and warns that an existing rule ending with a literal `$` changes meaning **without any error** (`a$`, and `$$`, now a `$` at the end of a line), while `$` alone becomes an error
+- [x] The README warns that a pop rule `[^\n]+$` does not end an empty `//` comment, as `r` cannot match the empty text, and shows the single rule `"//".*$` instead
 
 **Out of scope:**
 - `^`
 - A general end-of-input rule in pushed contexts (`<<EOF>>`), or any change at the end of the input for rules without `$`
+
+> *This was generated by AI during triage.*
+
+Triaged again on 2026-12-13, now that 01 and [newline-option 01](../../newline-option/issues/01-read-crlf-as-newline.md) are resolved: still `enhancement`, `ready-for-agent`, no longer blocked. The brief above is updated in place. Decisions of the maintainer:
+
+- **`a$/b`:** the `$` is an ordinary character, as it is not the last one of the rule. Only `a/b$` is an error.
+- **Pushing rule `r$` at the end of the input:** the push fails as usual, without special case.
+
+Verified with `nanolex`: `a$`, `$`, `$$`, `a*$`, `a/b$`, `a$/b` and `(a$)` are accepted, with `$` as an ordinary character; `^$` is already a syntax error. In a pushed context, the generated code returns a failure at the end of the input even when a pop rule is complete.
+
+> *This was generated by AI during implementation.*
+
+Implemented (2026-12-13):
+
+- Scanner and grammar: a `$` that is the last character of the expression is the token `_LINE_END_`, any other one is an ordinary character. The top rule is `alternation ['/' alternation | '$']`.
+- Automaton: the line end is a `LineEndNode`, a `\n` given back as any trailing context (`back 1`). The end of the input has no character class: a state that expects the line end of a rule also accepts this rule at the end of the input, with nothing to give back. `GiveBack` is unchanged.
+- Debug string: `eof->accept 1`, `eof->pop`, `eof->s0` or `eof->push C`, after the transitions on characters.
+- When a push `r$` fails at the end of the input, the main context goes back to the last accept even if it is at the same position, to undo the actions of the pushed context.
+- A `$` after an empty part is a syntax error (`a|$`, `a/$`).
+- `nanolex` reports the errors of a rule with its line, without the name of the rule, as for the other errors.
+- Same generated code as before for the 35 existing lexers.
+- Tests: `tests/LineEndAnchorTestCase.cpp` on the `NlLineEnd*` lexers (except `NlLineEnds`, older), and additions to `LexerTestCase`, `ErrorMngtTestCase` and `DescriptionReaderTestCase`. Full suite: 322 tests pass in Debug; in Release 321 pass and the Debug-only arena leak test is skipped. 60 random lexers (main context only) compared with an independent model on 250 texts each: no difference.

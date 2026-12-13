@@ -51,6 +51,8 @@ The `example/` directory is a standalone consumer project (`find_package(NanoLex
 
 **Trailing context** (`r/s`): the automaton matches `r s`, then the generated code gives `s` back (`GiveBack` in `LexerBuilder.h`): `back N` characters when `s` has a fixed length, else `keep N` characters of the match (`N` the length of `r`), which needs `_nl_matchStart` in a pushed context. It is emitted only for the rules that need it. The main context gives back in `_nl_saved` (restored by the rollback), a pushing or pushed-context rule in the current state, before its action.
 
+**End of line** (`r$`): `s` is a `LineEndNode`, a `\n` given back as any trailing context (`back 1`). The end of the input is not a character and is in no set: a state whose positions contain a `LineEndNode` also accepts the rule there (`State::getIdLexAtEnd()`, `eof->` in the debug string), with nothing to give back (`_nl_unget()` must not follow `Traits::eof()`).
+
 **Skeleton templates**: `lexer_sk/<language>/` (only `cpp/Lexer.h` today) contains template files with placeholders such as `$(LexerName)`, `$(LexemeNames)`, `$(LexerContextsMethods)`, `$(OnCreate)`, `$(PublicMembers)`. `generateFiles(language, outputPath)` looks up `lexer_sk/` **next to the running executable** and writes `<LexerName><skeleton filename>` to a path **relative to the executable's directory**. That's why every executable target that generates lexers has a POST_BUILD step copying `lexer_sk/` beside it; the installed package exposes `NanoLexer_LEXER_SK_DIR` for consumers.
 
 ## Tests

@@ -160,10 +160,11 @@ namespace RegularExpression
     //////////////////////////////////////////////////////////////////////////
     //  State
 
-    State::State(short id, short acceptLex)
+    State::State(short id, short acceptLex, short acceptLexAtEnd)
     {
         m_ident = id;
         m_idLexAccepted = acceptLex;
+        m_idLexAtEnd = acceptLexAtEnd;
         m_nbRef = 0;
     }
 
@@ -172,11 +173,11 @@ namespace RegularExpression
         // what a rule r/s gives back, " back N" or " keep N"
         auto trailingStr = [&](int idLex) {
             auto giveBack = ctx.findGiveBack(idLex);
-            return giveBack ? giveBack->toDebugString() : "";
+            return giveBack ? giveBack->toDebugString() : std::string();
         };
         // "push <Context>" for a pushing rule, followed in the main context by the rule accepted once the push succeeds
-        auto pushStr = [&](int idLex) {
-            std::string str = "push " + ctx.pushCtx.find(idLex)->second->getName() + trailingStr(idLex);
+        auto pushStr = [&](int idLex, bool atEnd = false) {
+            std::string str = "push " + ctx.pushCtx.find(idLex)->second->getName() + (atEnd ? "" : trailingStr(idLex));
             if (ctx.isMainContext)
                 str += " accept " + std::to_string(idLex);
             return str;
@@ -218,6 +219,18 @@ namespace RegularExpression
             }
             debug += ";";
         }
+        // a rule r$ at the end of the input: nothing to give back
+        if (getIdLexAtEnd() >= 0)
+        {
+            debug += "eof->";
+            if (ctx.isPush(getIdLexAtEnd()))
+                debug += pushStr(getIdLexAtEnd(), true);
+            else if (ctx.isPop(getIdLexAtEnd()))
+                debug += "pop";
+            else
+                debug += ctx.isMainContext ? "accept " + std::to_string(getIdLexAtEnd()) : "s0";
+            debug += ";";
+        }
         if (getIdLexAccepted() >= 0)
         {
             if (ctx.isPush(getIdLexAccepted()))
@@ -243,16 +256,16 @@ namespace RegularExpression
         return debug;
     }
 
-    void State::printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState, bool afterCondition) const
+    void State::printAction(const EmissionContext& ctx, std::ostringstream& scode, int idLex, bool afterCondition, bool atEnd) const
     {
-        auto iterCtx = ctx.pushCtx.find(nextState->getIdLexAccepted());
+        auto iterCtx = ctx.pushCtx.find(idLex);
         auto mustPush = iterCtx != ctx.pushCtx.end();
-        auto mustReturn = ctx.isPop(nextState->getIdLexAccepted());
-        auto iterOnMatch = ctx.id2OnMatchCode.find(nextState->getIdLexAccepted());
+        auto mustReturn = ctx.isPop(idLex);
+        auto iterOnMatch = ctx.id2OnMatchCode.find(idLex);
         std::string onMatch = (iterOnMatch != ctx.id2OnMatchCode.end()) ? iterOnMatch->second : "";
         // a rule r/s first gives s back: the action, the push and the pop see r as the end of the match. The block makes
         // a single statement of it all
-        auto giveBack = ctx.findGiveBack(nextState->getIdLexAccepted());
+        auto giveBack = atEnd ? nullptr : ctx.findGiveBack(idLex);
         if (giveBack)
             scode << "{" << giveBack->toCpp("", ctx.isMainContext ? "0" : "_nl_matchStart") << " ";
         // a rule either pushes or pops (one action per expression): a pushing rule never returns from its context
@@ -260,10 +273,11 @@ namespace RegularExpression
         {
             if (ctx.isMainContext)
             {
-                scode << "if (" << iterCtx->second->getMethodName() << "()){ _nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;}else";
+                scode << "if (" << iterCtx->second->getMethodName() << "()){ _nl_lexer->_nl_accept((Lexeme)" << idLex << "); return true;}else";
                 // s given back, the last accept may be further than the current position: lex() would not see that it
-                // has to roll back
-                if (giveBack)
+                // has to roll back. At the end of the input, it may be at the current position: the rollback still has to
+                // undo the effects of the pushed context
+                if (giveBack || atEnd)
                     scode << "{if (_nl_lexemeFound()){ *this = _nl_lexer->_nl_saved; return true;} " << (ctx.withOnFailure ? "goto _nl_fail;}" : "return false;}");
                 else if (ctx.withOnFailure)
                     scode << "{if (_nl_lexemeFound()) return true; goto _nl_fail;}";
@@ -282,7 +296,7 @@ namespace RegularExpression
         else if (ctx.isMainContext)
         {
             // the only rule whose code is two statements
-            scode << (afterCondition ? "{" : "") << "_nl_lexer->_nl_accept((Lexeme)" << nextState->getIdLexAccepted() << "); return true;" << (afterCondition ? "}" : "");
+            scode << (afterCondition ? "{" : "") << "_nl_lexer->_nl_accept((Lexeme)" << idLex << "); return true;" << (afterCondition ? "}" : "");
         }
         else if (mustReturn)
         {
@@ -370,7 +384,15 @@ namespace RegularExpression
             INDENT; scode << accept << std::endl;
         }
         INDENT; if (declareC) scode << "int ";
-        if (givesBack)
+        auto hasEnd = getIdLexAtEnd() >= 0;
+        if (hasEnd)
+        {
+            // a rule r$: the end of the input is a line end, without any character to give back
+            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) {";
+            printAction(ctx, scode, getIdLexAtEnd(), false, true);
+            scode << "}" << std::endl;
+        }
+        else if (givesBack)
         {
             // the end of the input ends the match as another character does: there is still s to read again
             scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_state" << GetId() << "_matched;" << std::endl;
@@ -393,7 +415,7 @@ namespace RegularExpression
                 scode << "goto _nl_state" << nextState->GetId() << ((ctx.withMatchStart && nextState->GetId() == 0) ? "_continue;" : ";") << std::endl;
             else if (nextState->getIdLexAccepted() >= 0)
             {
-                printAction(ctx, scode, nextState, afterCondition);
+                printAction(ctx, scode, nextState->getIdLexAccepted(), afterCondition);
                 scode << std::endl;
             }
             else
@@ -438,17 +460,20 @@ namespace RegularExpression
         {
             // c is not part of the match: it is given back, then s
             INDENT; scode << "_nl_unget();" << std::endl;
-            indent--;
-            INDENT; scode << "_nl_state" << GetId() << "_matched:" << std::endl;
-            indent++;
-            INDENT; printAction(ctx, scode, this, false);
+            if (!hasEnd)
+            {
+                indent--;
+                INDENT; scode << "_nl_state" << GetId() << "_matched:" << std::endl;
+                indent++;
+            }
+            INDENT; printAction(ctx, scode, getIdLexAccepted(), false);
             scode << std::endl;
         }
         else if ((getIdLexAccepted() >= 0) && isPush)
         {
             // c is not part of the match: it is given back to the pushed context
             INDENT; scode << "_nl_unget(); ";
-            printAction(ctx, scode, this, false);
+            printAction(ctx, scode, getIdLexAccepted(), false);
             scode << std::endl;
         }
         else if (getIdLexAccepted() >= 0)
@@ -582,17 +607,29 @@ namespace RegularExpression
         {
             PositionSet         positions;
             short               idLexAccepted;
+            short               idLexAtEnd;     // rule r$ accepted at the end of the input (-1: none)
             std::vector<int>    next;
         };
         std::vector<DfaState> dfa;
         std::map<PositionSet, int> positions2state;
+        // The end of the input is no character: it has no class, and no set contains it. It is a line end: a state where a
+        // rule r$ expects its line end accepts the rule there, the first one if there are several.
+        auto acceptAtEnd = [](const PositionSet& positions) {
+            PositionSet afterLineEnd;
+            for (auto* pos : positions)
+            {
+                if (dynamic_cast<const LineEndNode*>(pos))
+                    afterLineEnd.insert(pos->getNextPos().begin(), pos->getNextPos().end());
+            }
+            return (short)afterLineEnd.getAcceptLexId();
+        };
         auto stateOf = [&](const PositionSet& positions) {
             auto iter = positions2state.find(positions);
             if (iter != positions2state.end())
                 return iter->second;
             int index = (int)dfa.size();
             positions2state.emplace(positions, index);
-            dfa.push_back({ positions, (short)positions.getAcceptLexId(), {} });
+            dfa.push_back({ positions, (short)positions.getAcceptLexId(), acceptAtEnd(positions), {} });
             return index;
         };
         stateOf(firstPos);
@@ -616,16 +653,19 @@ namespace RegularExpression
         }
 
         // 3 - Moore's partition refinement. A missing transition goes to the dead state, the last one. The first
-        // partition groups the states by accepted lexeme: the code of a state depends only on it (the trailing context
-        // given back, if any, is the one of its rule) and on its transitions.
+        // partition groups the states by accepted lexeme, also at the end of the input: the code of a state depends only
+        // on them (the trailing context given back, if any, is the one of the rule) and on its transitions.
         const int dead = (int)dfa.size();     // index of the dead state
         auto nextOf = [&](int s, int k) { return (s == dead || dfa[s].next[k] < 0) ? dead : dfa[s].next[k]; };
         std::vector<int> block(dfa.size() + 1);
         size_t blockCount = 0;
         {
-            std::map<short, int> acceptBlock;
+            std::map<std::pair<short, short>, int> acceptBlock;
             for (int s = 0; s <= dead; s++)
-                block[s] = acceptBlock.emplace((s == dead) ? -1 : dfa[s].idLexAccepted, (int)acceptBlock.size()).first->second;
+            {
+                auto accepted = (s == dead) ? std::pair<short, short>(-1, -1) : std::pair(dfa[s].idLexAccepted, dfa[s].idLexAtEnd);
+                block[s] = acceptBlock.emplace(accepted, (int)acceptBlock.size()).first->second;
+            }
             blockCount = acceptBlock.size();
         }
         while (true)
@@ -700,7 +740,8 @@ namespace RegularExpression
             {
                 if (targets[b].empty() == withTransitions)
                     continue;
-                m_states.push_back(std::make_unique<State>((short)m_states.size(), dfa[representative[b]].idLexAccepted));
+                const auto& dfaState = dfa[representative[b]];
+                m_states.push_back(std::make_unique<State>((short)m_states.size(), dfaState.idLexAccepted, dfaState.idLexAtEnd));
                 blockState[b] = m_states.back().get();
             }
         }
@@ -828,6 +869,9 @@ namespace RegularExpression
                     auto givesBack = ctx.isPush(idLex) || ctx.withMatchStart || ctx.findGiveBack(idLex);
                     (state->GetId() == 0 || givesBack ? ctx.withState0 : ctx.withNoread) = true;
                 }
+                // a plain or pushing rule r$ at the end of the input: the next match finds nothing to read
+                if ((state->getIdLexAtEnd() >= 0) && !ctx.isPop(state->getIdLexAtEnd()))
+                    ctx.withState0 = true;
                 for (const auto& transition : state->getTransitions())
                 {
                     const auto* nextState = transition.second;

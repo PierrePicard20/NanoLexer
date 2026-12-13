@@ -17,7 +17,7 @@ s4:['a'-'z']->s2;else->accept 1;
 }
 
 TEST_F(LexerFixture, Lexer02) {
-    strings exprRegs{ "[0-9]+$", "[0-9]+€" };
+    strings exprRegs{ "[0-9]+\\$", "[0-9]+€" };
     auto debugStr{ generateDebugStr(exprRegs) };
 
     auto expected =
@@ -28,7 +28,7 @@ s1:'$'->accept 1;128->accept 2;['0'-'9']->s1;
 }
 
 TEST_F(LexerFixture, Lexer03) {
-    strings exprRegs{ "[0-9]+$", "[0-9]+5" };
+    strings exprRegs{ "[0-9]+\\$", "[0-9]+5" };
     auto debugStr{ generateDebugStr(exprRegs) };
 
     auto expected =
@@ -485,4 +485,59 @@ TEST(LexerDebugString, TrailingContextWithMacros) {
     generator.addExpression("{L}+/{S}{L}");
     generator.generateLexer();
     ASSERT_EQ("s0:['a'-'c']->s1;\ns1:'/'->s2;['a'-'c']->s1;\ns2:'/'->s3;\ns3:['a'-'c']->accept 1 back 3;\n", generator.getDebugString());
+}
+
+// Anchor r$. The '\n' is given back; at the end of the input ("eof"), there is nothing to give back.
+TEST_F(LexerFixture, LineEndAnchor) {
+    ASSERT_EQ("s0:'a'->s1;\ns1:'\\n'->accept 1 back 1;eof->accept 1;\n", generateDebugStr({ "a$" }));
+    ASSERT_EQ("s0:['a'-'b']->s1;\ns1:'\\n'->accept 1 back 1;eof->accept 1;\n", generateDebugStr({ "a|b$" }));
+    ASSERT_EQ("s0:['a'-'z']->s1;\ns1:'\\n'->accept 1 back 1;['a'-'z']->s1;eof->accept 1;else->accept 2;\n", generateDebugStr({ "[a-z]+$", "[a-z]+" }));
+    ASSERT_EQ("s0:['a'-'z']->s1;\ns1:'\\n'->accept 2 back 1;['a'-'z']->s1;eof->accept 2;else->accept 1;\n", generateDebugStr({ "[a-z]+", "[a-z]+$" }));
+}
+
+// "a$" and "b\n" followed by the same characters: the states after 'a' and 'b' differ only at the end of the input
+TEST_F(LexerFixture, StatesDifferingAtTheEndOfInputAreNotMerged) {
+    ASSERT_EQ("s0:'a'->s1;'b'->s2;\ns1:'\\n'->accept 1;eof->accept 2;\ns2:'\\n'->accept 1;\n", generateDebugStr({ "(a|b)\\n", "a$" }));
+}
+
+TEST(LexerDebugString, LineEndAnchorOfPushingPlainAndPopRules) {
+    NanoLexer::LexerGenerator generator("test");
+    generator.addExpression("x$")->setPushContext("C");
+    generator.newContext("C");
+    generator.addExpression("a$");
+    generator.addExpression("b$")->setPopAction();
+    generator.addExpression("c$")->setPushContext("D");
+    generator.newContext("D");
+    generator.addExpression("d")->setPopAction();
+    generator.generateLexer();
+
+    auto expected =
+R"regexp(s0:'x'->s1;
+s1:'\n'->push C back 1 accept 1;eof->push C accept 1;
+s0:'a'->s1;'b'->s2;'c'->s3;
+s1:'\n'->s0 back 1;eof->s0;
+s2:'\n'->pop back 1;eof->pop;
+s3:'\n'->push D back 1;eof->push D;
+s0:'d'->pop;
+)regexp";
+    ASSERT_EQ(expected, generator.getDebugString());
+}
+
+// only an unescaped, unquoted '$' ending the rule is the anchor
+TEST_F(LexerFixture, OrdinaryDollar) {
+    auto expected = "s0:'$'->accept 1;\n";
+    ASSERT_EQ(expected, generateDebugStr({ "\\$" }));
+    ASSERT_EQ(expected, generateDebugStr({ "\"$\"" }));
+    ASSERT_EQ(expected, generateDebugStr({ "[$]" }));
+    ASSERT_EQ(expected, generateDebugStr({ "($)" }));
+    ASSERT_EQ("s0:'a'->s1;'b'->accept 1;\ns1:'$'->accept 1;\n", generateDebugStr({ "a$|b" }));
+    ASSERT_EQ("s0:'a'->s1;\ns1:'$'->s2;\ns2:'b'->accept 1 back 1;\n", generateDebugStr({ "a$/b" }));
+    ASSERT_EQ(generateDebugStr({ "(\\$)$" }), generateDebugStr({ "$$" }));
+    // an escaped backslash before the anchor
+    ASSERT_EQ(generateDebugStr({ "[\\\\]$" }), generateDebugStr({ "\\\\$" }));
+
+    NanoLexer::LexerGenerator verbatim("test");
+    verbatim.addVerbatimExpression("$", "dollar");
+    verbatim.generateLexer();
+    ASSERT_EQ(expected, verbatim.getDebugString());
 }

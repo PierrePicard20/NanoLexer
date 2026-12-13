@@ -6,6 +6,9 @@
 #define YY_DECL int yylex(YYSTYPE* yylval_param, ParseContext& ctx)
 #define yylval (*yylval_param)
 
+// run before the action of every token
+#define YY_USER_ACTION ctx.readLength += yyleng;
+
 /* Work around an incompatibility in flex (at least versions
 2.5.31 through 2.5.33): it generates code that does
 not conform to C89. See Debian bug 333231
@@ -53,6 +56,7 @@ SpecialCharacter    \.|\(|\)|\[|\]|\-|\+|\*|\{|\}|\\|\?|\^|\||,|\/
 \\w					{prevRowPosition = rowPosition;rowPosition++; return _WORD_;}
 \\W					{prevRowPosition = rowPosition;rowPosition++; return _NOT_WORD_;}
 {SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return verbatim?_CHAR_:yytext[0];}
+\$								{prevRowPosition = rowPosition;rowPosition++; yylval.character = '$'; return (!verbatim && ctx.readLength == ctx.length)?_LINE_END_:_CHAR_;	/* the anchor: only the last character */}
 \"								{rowPosition++; verbatim = !verbatim;}
 [^\\]|(\\.)						{prevRowPosition = rowPosition;rowPosition++; yylval.character = (yytext[0]=='\\')?yytext[1]:yytext[0]; return _CHAR_;}
 \{[a-zA-Z][a-zA-Z_\-]*\}		{prevRowPosition = rowPosition;rowPosition+=yyleng; ctx.macroName = yytext+1; ctx.macroName.pop_back(); return _MACRO_;}

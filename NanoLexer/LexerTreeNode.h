@@ -440,6 +440,17 @@ namespace RegularExpression
 #endif
     };
 
+    // The line end required by a rule r$: a '\n', given back as any trailing context. The end of the input is a line end
+    // too, but not a character, so it is in no set: LexerContext::ComputeLexer() recognizes the states where the line end
+    // is expected by this position.
+    class LineEndNode : public LeafNode
+    {
+    public:
+        explicit LineEndNode(Arena& arena);
+
+        virtual BaseLexerTreeNode* clone(Arena& arena) const override;
+    };
+
     class RangeNode : public CharValueNode
     {
         MultiInterval*    m_Val;

@@ -218,7 +218,11 @@ namespace NanoLexer
 		{
 			std::vector<std::string> errors;
 			if (expreg->tree->nullable())
-				errors.push_back("trailing context: r must not match the empty text" + postfixMsg);	// a lexeme of length 0
+			{
+				// a lexeme of length 0
+				auto isLineEnd = dynamic_cast<RegularExpression::LineEndNode*>(trailingTree) != nullptr;
+				errors.push_back((isLineEnd ? "end-of-line anchor: r$, r must not match the empty text" : "trailing context: r must not match the empty text") + postfixMsg);
+			}
 			auto giveBack = RegularExpression::GiveBack::of(*expreg->tree, *trailingTree);
 			if (!giveBack)
 				errors.push_back("variable trailing context: r or s must have a fixed length" + postfixMsg);

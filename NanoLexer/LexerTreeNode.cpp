@@ -604,6 +604,19 @@ namespace RegularExpression
 #endif
 
     ///////////////////////////////////////////////////////////////
+    //	class LineEndNode
+
+    LineEndNode::LineEndNode(Arena& arena)
+        :LeafNode(arena, arena.make<Interval>((CHARSET_TYPE)'\n', (CHARSET_TYPE)'\n'))
+    {
+    }
+
+    BaseLexerTreeNode* LineEndNode::clone(Arena& arena) const
+    {
+        return arena.make<LineEndNode>(arena);
+    }
+
+    ///////////////////////////////////////////////////////////////
     //	class RangeNode
     RangeNode::RangeNode(Arena& arena)
         :CharValueNode(arena), m_Val(arena.make<MultiInterval>(arena))

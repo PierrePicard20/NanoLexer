@@ -18,7 +18,8 @@ namespace RegularExpression
 
     typedef std::unordered_set<CHARSET_TYPE>   SET_CHAR;
 
-    // How a rule r/s gives its trailing context 's' back once r s is matched. Lengths are in characters, as read by
+    // How a rule r/s gives its trailing context 's' back once r s is matched; for a rule r$, 's' is the '\n' (at the end of
+    // the input, there is nothing to give back). Lengths are in characters, as read by
     // _nl_get(): a character may cover two positions of the input.
     struct GiveBack
     {
@@ -39,7 +40,7 @@ namespace RegularExpression
         // its members (empty for the current state), 'matchStart' the position of the beginning of the match.
         std::string toCpp(const std::string& state, const std::string& matchStart) const;
     };
-    typedef std::map<int, GiveBack> GiveBacks;   // by lexeme id, for the rules r/s of a context
+    typedef std::map<int, GiveBack> GiveBacks;   // by lexeme id, for the rules r/s and r$ of a context
 
     class LexerContext;
     // What the code and the debug string of a state need to know about its context.
@@ -75,12 +76,14 @@ namespace RegularExpression
         short       m_ident;
         std::vector<std::pair<const Set*, State*>>    m_transitions;     // set of characters, next state
         short       m_idLexAccepted;      // -1 if none
+        short       m_idLexAtEnd;         // rule r$ accepted if the input ends here, -1 if none. It wins over m_idLexAccepted: the line end makes a longer match
         short       m_nbRef;
 
-        // With afterCondition, the code follows an "if (...)": it must be a single statement.
-        void printAction(const EmissionContext& ctx, std::ostringstream& scode, const State* nextState, bool afterCondition) const;
+        // What runs once the rule idLex is matched. With afterCondition, the code follows an "if (...)": it must be a
+        // single statement. With atEnd, the match ended with the input: no character is given back.
+        void printAction(const EmissionContext& ctx, std::ostringstream& scode, int idLex, bool afterCondition, bool atEnd = false) const;
     public:
-        State(short id, short acceptLex);
+        State(short id, short acceptLex, short acceptLexAtEnd);
         State(const State&) = delete;
 
         inline void addTransition(const Set* set, State* next) { m_transitions.emplace_back(set, next); next->m_nbRef++; }
@@ -88,6 +91,7 @@ namespace RegularExpression
 
         inline short GetId() const { return m_ident; }
         inline short getIdLexAccepted() const { return m_idLexAccepted; }
+        inline short getIdLexAtEnd() const { return m_idLexAtEnd; }
         inline bool isReferenced() const { return m_nbRef > 0; }
 
         inline const std::vector<std::pair<const Set*, State*>>& getTransitions() const { return m_transitions; }

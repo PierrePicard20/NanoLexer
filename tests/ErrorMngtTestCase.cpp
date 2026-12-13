@@ -422,3 +422,24 @@ TEST(ErrorTest, ExpressionWithoutTreeIsCollected) {
     std::vector<std::string> expected{ "syntax error at row 1 in macro 'Broken'", "Unknown macro identifier 'Missing' in expression 'd'" };
     ASSERT_EQ(expected, generationErrors(lexGen));
 }
+
+// a final '$' is the end-of-line anchor: it needs something before it, and excludes a trailing context
+TEST(ErrorTest, LineEndAnchorSyntaxErrors) {
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("$"));
+    ASSERT_EQ("syntax error at row 1 in expression 'myExpression'", expressionError("^$"));
+    ASSERT_EQ("syntax error at row 4 in expression 'myExpression'", expressionError("a/b$"));
+    ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a/$"));
+    ASSERT_EQ("syntax error at row 3 in expression 'myExpression'", expressionError("a|$"));
+}
+
+TEST(ErrorTest, LineEndAnchorInMacroIsASyntaxError) {
+    LexerGenerator lexGen("test", true);
+    CHECK_NANOLEXEREXCEPTION(lexGen.addMacro("a$", "myMacro"), "syntax error at row 2 in macro 'myMacro'");
+}
+
+// the lexeme would have a length of 0
+TEST(ErrorTest, LineEndAnchorAfterEmptyText) {
+    const std::string expected = "end-of-line anchor: r$, r must not match the empty text in expression 'myExpression'";
+    for (std::string expr : { "a*$", "a?$", "a{0,2}$", "(a*|b)$" })
+        ASSERT_EQ(expected, expressionError(expr)) << expr;
+}

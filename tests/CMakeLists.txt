@@ -24,6 +24,7 @@ set (SRCS
 	SetToCppTestCase.cpp
 	CrlfAsNewlineTestCase.cpp
 	TrailingContextTestCase.cpp
+	LineEndAnchorTestCase.cpp
 	)
 
 set (HEADERS
@@ -82,6 +83,10 @@ set (NL_LEXERS
 	NlTrailingContexts
 	NlTrailingRollback
 	NlTrailingCrlf
+	NlLineEnd
+	NlLineEndAny
+	NlLineEndLiteral
+	NlLineEndContexts
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

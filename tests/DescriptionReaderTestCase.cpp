@@ -582,3 +582,29 @@ TEST(DescriptionReaderTest, TrailingContextErrorsAreLocated) {
                                          "test.nl(5): trailing context: r must not match the empty text" }),
               errorsOf("M a/b\n%%\n/\\*\na+/b+\na*/b\n"));
 }
+
+TEST(DescriptionReaderTest, LineEndAnchorMatchesHandBuiltGenerator) {
+    std::string expected;
+    {
+        LexerGenerator handBuilt("ReaderHandBuilt");
+        handBuilt.addMacro("[0-9]", "Digit");
+        handBuilt.addExpression("{Digit}+$", "last");
+        handBuilt.addExpression("a$")->addOnMatchCode(" x; ");
+        handBuilt.addExpression("b\\$");
+        handBuilt.addExpression("#$")->setPushContext("C");
+        handBuilt.newContext("C");
+        handBuilt.addExpression("[^\\n]+$")->setPopAction();
+        expected = debugStringOf(handBuilt);
+    }
+    ASSERT_NE(std::string::npos, expected.find("eof->"));
+    auto description = readDescription("Digit [0-9]\n%%\n{Digit}+$ %name last\na$ { x; }\nb\\$\n#$ %push C\n%context C\n[^\\n]+$ %pop\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(expected, debugStringOf(*description.generator));
+}
+
+TEST(DescriptionReaderTest, LineEndAnchorErrorsAreLocated) {
+    ASSERT_EQ((std::vector<std::string>{ "test.nl(1): syntax error at row 2 in macro 'M'", "test.nl(3): syntax error at row 1",
+                                         "test.nl(4): syntax error at row 4",
+                                         "test.nl(5): end-of-line anchor: r$, r must not match the empty text" }),
+              errorsOf("M a$\n%%\n$\na/b$\na*$\n"));
+}

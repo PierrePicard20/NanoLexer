@@ -5,6 +5,7 @@
 #include <iostream>
 #include <sstream>
 #include <cassert>
+#include <cstring>
 
 #define NEW_LINE "\r\n"
 
@@ -47,6 +48,7 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 %token <character> _CHAR_
 %token _MACRO_
 %token _PREFIX_
+%token _LINE_END_	/* a '$' ending the expression; any other one is a _CHAR_ */
 
 // character sets
 %token _ALPHA_
@@ -99,7 +101,7 @@ int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
 
 %%
 
-/* A rule may have a trailing context, r/s: '/' binds looser than alternation. A macro may not. */
+/* A rule may have a trailing context, r/s, or end with the anchor '$': both bind looser than alternation. A macro may not. */
 expression :
   alternation								{ ctx.lastNode = $1; }
 | alternation '/'
@@ -114,6 +116,16 @@ expression :
     {
 		ctx.lastNode = $1;
 		ctx.trailingNode = $4;
+    }
+| alternation _LINE_END_
+    {
+		if (!ctx.isRule)
+		{
+			yyerror(ctx, "syntax error");
+			YYABORT;
+		}
+		ctx.lastNode = $1;
+		ctx.trailingNode = ctx.arena.make<RegularExpression::LineEndNode>(ctx.arena);
     }
 ;
 
@@ -463,6 +475,8 @@ RegularExpression::BaseLexerTreeNode* parseString(const char *str, ParseContext&
 	ctx.errorMessages.clear();
 	ctx.lastNode = nullptr;
 	ctx.trailingNode = nullptr;
+	ctx.length = strlen(str);
+	ctx.readLength = 0;
     initLexer();
     auto buffer = yy_scan_string(str);
 #if YYDEBUG

@@ -335,6 +335,7 @@ catch (const NanoLexerException& e)
 | `ab`            | Concatenation: `a` followed by `b` |
 | `a\|b`          | Alternative: either `a` or `b` |
 | `r/s`           | `r`, only when it is followed by `s` (see [Trailing context](#trailing-context)) |
+| `r$`            | `r`, only at the end of a line or of the input (see [End of line](#end-of-line)) |
 | `[:alpha:]`     | Alphabetic characters (`[A-Za-z]` in C/ASCII locale) |
 | `[:blank:]`     | Blank characters: space and tab |
 | `[:digit:]`     | Digits, equivalent to `[0-9]` |
@@ -351,7 +352,7 @@ catch (const NanoLexerException& e)
 
 The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
-Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
+Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/` and the final `$`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
 
 > Earlier versions bound `|` tighter than concatenation: `ab|cb` meant `a(b|c)b`. A rule written for that precedence now matches other text, without any error: check the rules that have a sequence on one side of a `|`, and add parentheses where needed.
 
@@ -375,6 +376,29 @@ lexGen.addExpression("\\.\\.",           "dots");
 To match the character `/` itself, write `\/`, `"/"` or `[/]`, or use `addVerbatimExpression()`.
 
 > **Warning: `/` was an ordinary character in earlier versions.** A rule written then with an unescaped `/` either becomes an error (`/\*`: nothing before the `/`), or changes meaning **without any error**: `and/or` now matches `and`, only when `or` follows. Look for `/` in the rules of the lexer, and write `\/` where the character is meant.
+
+### End of line
+
+A `$` that is the last character of a rule is an anchor: `r$` matches `r` only when it is followed by `\n` or by the end of the input. The line end is not part of the lexeme: the `\n` is given back to the input before the action, the push or the pop of the rule, and the next match starts with it.
+
+```cpp
+lexGen.addExpression("[a-z]+$",      "last_word");    // "ab cd\n" gives "ab", " ", "cd", "\n"
+lexGen.addExpression("[a-z]+",       "word");
+lexGen.addExpression("\"//\".*$",    "comment");      // a comment, without its line end
+lexGen.addExpression("[ \\n]",       "blank");
+```
+
+- `$` applies to the whole rule: `a|b$` is `(a|b)$`. It cannot be used with a trailing context (`a/b$` is an error) nor end a macro, and `r` must not match the empty text (`$` alone and `a*$` are errors).
+- In the longest match, the line end counts as one character, and so does the end of the input: above, `last_word` wins over `word` in both cases, whatever the order of the rules.
+- `$` does not know `\r\n` by itself: `[a-z]+$` matches before `\r\n` only with the [option](#windows-line-ends) that reads it as `\n`.
+- In a pushed context, a pop rule `r$` also succeeds at the end of the input, where the context fails otherwise. A pushing rule `r$` fails there, as the pushed context has nothing to read.
+- Everywhere else, `$` is an ordinary character: `a$|b`, `(a$)`, `a$/b`.
+
+> **Pitfall:** do not end a `//` comment by a pop rule `[^\n]+$` in a context of its own. It needs at least one character, so an empty comment (`//` just before a line end) makes the context fail. The single rule `"//".*$` handles both.
+
+To match the character `$` itself at the end of a rule, write `\$`, `"$"` or `[$]`, or use `addVerbatimExpression()`.
+
+> **Warning: a final `$` was an ordinary character in earlier versions.** A rule written then that ends with an unescaped `$` changes meaning **without any error**: `a$` now matches `a` at the end of a line, and `$$` the character `$` at the end of a line. `$` alone becomes an error, as does a macro ending with `$`. Look for the rules ending with `$`, and write `\$` where the character is meant.
 
 ---
 
