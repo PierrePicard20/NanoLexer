@@ -217,6 +217,30 @@ The choice is made for each lexer object; the lexer does not have to be generate
 >
 > (The only text the pattern `\r\n` still matches is `\r\r\n`: a lone `\r`, then a line end.)
 
+### Giving the end of a lexeme back: `less`
+
+Next to `getMatchString()` and `getMatchLength()`, an action of the main context can call `less(n)`, as `yyless(n)` in Lex: the lexeme keeps its first `n` positions, and the rest of the matched text is read again by the next call to `lex()`. `getMatchString()` and `getMatchLength()` then return the shortened lexeme, in the action and to the caller of `lex()`.
+
+```
+[0-9]+\.\.        %name bound   { less(getMatchLength() - 2); return getAcceptedLexeme(); }
+[0-9]+\.[0-9]*    %name number
+[0-9]+            %name integer
+\.\.              %name dots
+```
+
+On `1..2`, the rule `bound` matches `1..` and keeps `1`: the lexemes are `bound "1"`, `dots ".."`, `integer "2"`.
+
+- `n` is unsigned and counts positions of the input, as `getMatchLength()` does.
+- `n` greater than `getMatchLength()` gives nothing back (and fails an `assert` in Debug).
+- With the option `crlfAsNewline`, a `\r\n` is one character and is never cut: if `n` falls between its `\r` and its `\n`, the whole `\r\n` is given back. On `abc\r\n`, the rule `[a-z\r]+\n` with `less(getMatchLength() - 1)` keeps `abc` with the option, `abc\r` without it.
+- **A lexeme of length 0 makes `lex()` loop forever**: the same rule matches the same text again, since an action cannot change which rules apply. This happens with `less(0)`, and also with `less(1)` on a lexeme `\r\n` when the option is on. An `assert` reports it in Debug; the behavior is the same without it.
+- `less` may be called in the actions of the main-context rules (pushing rules included), in the default action and in the unknown action. Not in the end-of-input action (the lexeme has length 0), not in an action of a pushed context, and not from outside the lexer: an `assert` checks it in Debug.
+- In the action of a pushing rule, the text given back may include text read by the pushed context: the effects of that context's actions are kept, they are not undone.
+- In the action of a rule `r/s`, the lexeme is already `r` alone: `less` shortens `r`.
+- `less` is a member of the lexer state: in an action or in `%state` code, it hides `std::less` for an unqualified use, even after `using namespace std;`. Write `std::less` there.
+
+To keep only a part of a lexeme as its value (the text of a string literal without its quotes), cut the `string_view` returned by `getMatchString()`: `less` gives text back to the input, it is not meant for that.
+
 ---
 
 ## Contexts

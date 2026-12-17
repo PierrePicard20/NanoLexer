@@ -6,6 +6,7 @@
 //
 #ifndef $(LexerName)LEXER
 #define $(LexerName)LEXER
+#include <cassert>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -93,6 +94,28 @@ namespace NanoLexer
             inline int getMatchLength() const { return _nl_lexer->getMatchLength(); }
             inline Lexeme getAcceptedLexeme() const { return _nl_lexer->getAcceptedLexeme(); }
 
+            // Gives the end of the lexeme back, as yyless(n) in Lex: the lexeme keeps its first n positions (n counts
+            // positions of the input, as getMatchLength()) and the next call to lex() reads the rest again.
+            // Only in a main-context action (rules, default action, unknown action), not in the eof action nor in a
+            // pushed-context action. Text given back that was read by a pushed context keeps the effects of its actions.
+            // - n > getMatchLength() gives nothing back (and fails an assert);
+            // - with the option crlfAsNewline, a cut inside "\r\n" is moved before the '\r': "\r\n" is given back whole;
+            // - a lexeme of length 0 (n == 0, or "\r\n" with less(1)) fails an assert, and lex() then loops forever,
+            //   matching the same text with the same rule.
+            // The asserts change nothing: the behavior is the same with and without NDEBUG.
+            void less(unsigned int n)
+            {
+                assert(_nl_lexer->_nl_inOnMatch);   // in a main-context action
+                assert(n <= (unsigned int)_nl_nbRead);
+                if (n > (unsigned int)_nl_nbRead)
+                    n = (unsigned int)_nl_nbRead;
+                if (_nl_lexer->_nl_crlfAsNewline && n > 0 && n < (unsigned int)_nl_nbRead
+                    && _nl_lexer->_nl_start[n - 1] == CharT('\r') && _nl_lexer->_nl_start[n] == CharT('\n'))
+                    n--;
+                assert(n > 0);
+                _nl_nbRead = (int)n;
+            }
+
             // True when the main context has accepted a lexeme in the current attempt.
             inline bool _nl_lexemeFound() const { return _nl_lexer->_nl_accepted != Lexeme::unknown_; }
 
@@ -147,6 +170,7 @@ $(LexerContextsMethods)
                 // the previous lexeme stays readable by getMatchString() until the next call
                 _nl_start += current._nl_nbRead;
                 current._nl_nbRead = 0;
+                _nl_inOnMatch = false;  // also after an action that threw
                 current._nl_onStartLex();
                 _nl_accepted = Lexeme::unknown_;
                 _nl_saved = current;
@@ -160,7 +184,10 @@ $(LexerContextsMethods)
                     // unknown text
 $(UnknownRecovery)
                 }
-                if (auto _nl_result = current._nl_onMatch())
+                _nl_inOnMatch = true;
+                auto _nl_result = current._nl_onMatch();
+                _nl_inOnMatch = false;
+                if (_nl_result)
                     return std::move(*_nl_result);
             }
         }
@@ -199,6 +226,7 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const bool      _nl_crlfAsNewline;
+        bool            _nl_inOnMatch = false;  // a main-context action is running: less() is allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
         _nl_State       _nl_saved;

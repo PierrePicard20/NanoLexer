@@ -26,6 +26,7 @@ set (SRCS
 	TrailingContextTestCase.cpp
 	LineEndAnchorTestCase.cpp
 	LineStartAnchorTestCase.cpp
+	LessTestCase.cpp
 	)
 
 set (HEADERS
@@ -95,6 +96,10 @@ set (NL_LEXERS
 	NlLineStartStar
 	NlLineStartContexts
 	NlStar
+	NlLess
+	NlLessPush
+	NlLessUnknown
+	NlLessUnknownSkipOne
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
