@@ -116,6 +116,31 @@ namespace NanoLexer
                 _nl_nbRead = (int)n;
             }
 
+            // Reads the next character, which becomes part of the lexeme (getMatchString() and getMatchLength() include
+            // it), or returns Traits::eof() at the end of the input, without moving. With the option crlfAsNewline,
+            // "\r\n" is one character '\n' covering two positions.
+            // Only in a main-context action, as less(): the generated code of a pushed context may already have read
+            // the character after its match.
+            int get()
+            {
+                assert(_nl_lexer->_nl_inOnMatch);   // in a main-context action
+                return _nl_get();
+            }
+
+            // Gives back the last character read, a whole "\r\n" with the option crlfAsNewline: unget() counts
+            // characters, where less(n) counts positions. Only in a main-context action, as less().
+            // - never before the beginning of the lexeme (an assert checks it);
+            // - not after a get() that returned Traits::eof(): get() did not move, unget() would give back a real
+            //   character (not detected);
+            // - a lexeme left empty makes lex() loop forever (an assert in lex() reports it);
+            // - the effects of the actions are not undone.
+            void unget()
+            {
+                assert(_nl_lexer->_nl_inOnMatch);   // in a main-context action
+                assert(_nl_nbRead > 0 && "unget() before the beginning of the lexeme");
+                _nl_unget();
+            }
+
             // True when the main context has accepted a lexeme in the current attempt.
             inline bool _nl_lexemeFound() const { return _nl_lexer->_nl_accepted != Lexeme::unknown_; }
 
@@ -184,9 +209,11 @@ $(LexerContextsMethods)
                     // unknown text
 $(UnknownRecovery)
                 }
-                _nl_inOnMatch = true;
+                _nl_inOnMatch = _nl_accepted != Lexeme::eof_;   // the eof action may not call less(), get() nor unget()
                 auto _nl_result = current._nl_onMatch();
                 _nl_inOnMatch = false;
+                // an empty lexeme would be matched again by the same rule, forever
+                assert((_nl_accepted == Lexeme::eof_ || current._nl_nbRead > 0) && "empty lexeme: lex() would loop forever");
                 if (_nl_result)
                     return std::move(*_nl_result);
             }
@@ -226,7 +253,7 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const bool      _nl_crlfAsNewline;
-        bool            _nl_inOnMatch = false;  // a main-context action is running: less() is allowed
+        bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get() and unget() are allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
         _nl_State       _nl_saved;

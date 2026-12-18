@@ -97,12 +97,12 @@ See "Expected behavior" above, which is part of this brief.
 - The library and `nanolex` are unchanged: the generated code differs only by the skeleton.
 
 **Acceptance criteria:**
-- [ ] The raw string and JavaScript regex inputs above give the lexemes listed, with and without `crlfAsNewline` where listed
-- [ ] `get()` / `unget()` work in the action of a pushing rule and in the unknown action, with both unknown recoveries
-- [ ] In Debug, asserts fire on `get()` from a pushed-context action, on `unget()` at the beginning of the lexeme, and on an action leaving the lexeme empty
-- [ ] A lexer that does not call them has the same generated code as before, apart from the skeleton
-- [ ] The README documents both functions: scope, `\r\n`, the eof misuse, the empty lexeme, the `std::get` hiding
-- [ ] The full test suite passes in Debug and Release
+- [x] The raw string and JavaScript regex inputs above give the lexemes listed, with and without `crlfAsNewline` where listed
+- [x] `get()` / `unget()` work in the action of a pushing rule and in the unknown action, with both unknown recoveries
+- [x] In Debug, asserts fire on `get()` from a pushed-context action, on `unget()` at the beginning of the lexeme, and on an action leaving the lexeme empty
+- [x] A lexer that does not call them has the same generated code as before, apart from the skeleton
+- [x] The README documents both functions: scope, `\r\n`, the eof misuse, the empty lexeme, the `std::get` hiding
+- [x] The full test suite passes in Debug and Release
 
 **Out of scope:**
 - Reading ahead from a pushed-context action

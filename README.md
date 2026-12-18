@@ -241,6 +241,44 @@ On `1..2`, the rule `bound` matches `1..` and keeps `1`: the lexemes are `bound 
 
 To keep only a part of a lexeme as its value (the text of a string literal without its quotes), cut the `string_view` returned by `getMatchString()`: `less` gives text back to the input, it is not meant for that.
 
+### Reading past the match: `get` and `unget`
+
+Some lexemes cannot be described by a regular expression: in a C++ raw string literal `R"delim( ... )delim"`, the closing sequence depends on the opening one. An action of the main context can read past its match with `get()` and give characters back with `unget()`:
+
+- `int get()` reads the next character, which becomes part of the lexeme: `getMatchString()` and `getMatchLength()` include it, in the action and to the caller of `lex()`. At the end of the input, it returns `Traits::eof()` and does not move.
+- `void unget()` gives back the last character read. The next call to `lex()` reads it again.
+
+The rule below matches the opening `R"delim(`, then reads up to `)delim"`. When the closing sequence is missing, it gives back everything it read: the lexeme is the opening alone, and the rest of the text is lexed again.
+
+```
+%type Token
+R\"[a-z]*\(     {
+                    const std::size_t openLength = getMatchString().size();
+                    const std::string close = ")" + std::string(getMatchString().substr(2, openLength - 3)) + "\"";
+                    int read = 0;
+                    for (int c = get(); c != Traits::eof(); c = get())
+                    {
+                        read++;
+                        auto text = getMatchString();
+                        if (text.size() >= openLength + close.size() && text.ends_with(close))
+                            return Token{ Kind::raw, std::string(text) };
+                    }
+                    while (read-- > 0)
+                        unget();
+                    return Token{ Kind::unterminated, std::string(getMatchString()) };
+                }
+```
+
+On `R"x(a)y")x" b`, the lexemes are `R"x(a)y")x"` (the `)y"` inside closes a raw string of delimiter `y`, not this one), then `b`. On `R"x(ab cd`, they are `R"x(` (unterminated), `ab`, `cd`. `less(openLength)` would give back the same text as the `unget()` loop.
+
+- With the option `crlfAsNewline`, `get()` reads a `\r\n` as one character `\n`, and `unget()` gives the whole `\r\n` back: `unget()` counts characters, where `less(n)` counts positions.
+- `get` and `unget` have the scope of `less`: the actions of the main-context rules (pushing rules included: their action runs after the pushed context has returned), the default action and the unknown action. Not the end-of-input action, not an action of a pushed context (the generated code there may already have read the character after the match: a `get()` would desynchronize the scan), and not from outside the lexer: an `assert` checks it in Debug.
+- `unget()` never steps back before the beginning of the lexeme: an `assert` checks it in Debug.
+- **Do not call `unget()` after a `get()` that returned `Traits::eof()`**: `get()` did not move, so `unget()` would give back a real character of the lexeme. This misuse is not detected. Test the value returned by `get()` before giving it back.
+- **A lexeme left empty makes `lex()` loop forever**, as with `less(0)`: the same rule matches the same text again. An `assert` in `lex()` reports it in Debug.
+- What the action did before an `unget()` is not undone.
+- `get` and `unget` are members of the lexer state: in an action or in `%state` code, `get` hides `std::get` for an unqualified use, even after `using namespace std;`: `get<0>(t)` does not compile there, write `std::get<0>(t)`. A `%state` member cannot be named `get` or `unget`. A context can still be named `get`.
+
 ---
 
 ## Contexts

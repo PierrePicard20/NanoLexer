@@ -27,6 +27,7 @@ set (SRCS
 	LineEndAnchorTestCase.cpp
 	LineStartAnchorTestCase.cpp
 	LessTestCase.cpp
+	GetUngetTestCase.cpp
 	)
 
 set (HEADERS
@@ -100,6 +101,11 @@ set (NL_LEXERS
 	NlLessPush
 	NlLessUnknown
 	NlLessUnknownSkipOne
+	NlRawString
+	NlJsRegex
+	NlGetPush
+	NlGetUnknown
+	NlGetUnknownSkipOne
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
