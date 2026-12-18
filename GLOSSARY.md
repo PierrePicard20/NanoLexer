@@ -12,9 +12,11 @@
 
 **Main context**: the context the lexer starts in, at the bottom of the context stack. Only its rules produce lexemes; the text consumed by a pushed context, up to the matching pop, becomes part of the lexeme that pushed it.
 
-**Lexeme**: a unit of text matched by a main-context rule and reported by the lexer.
+**Lexeme**: a unit of text reported by the lexer: matched by a main-context rule, possibly extended or shortened by its action.
 
-**Lexeme name**: the identifier of a main-context rule's lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
+**Lexeme name**: the identifier of a main-context rule's lexeme, or of a declared lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
+
+**Declared lexeme**: a lexeme name with no rule, that an action reports for the text its rule matched (for example a JavaScript regex, matched by the rule of `/`). It belongs to no context.
 
 **Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.
 
