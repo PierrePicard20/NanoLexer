@@ -4,6 +4,7 @@
 #include <cassert>
 #include <limits>
 #include <string>
+#include <vector>
 
 namespace std
 {
@@ -990,6 +991,143 @@ namespace RegularExpression
 		return &set;
 	}
 
+    namespace
+    {
+        // the members of a set: sorted, disjoint, not adjacent intervals (temporary, outside any arena)
+        using Members = std::vector<Interval>;
+
+        // appends 'i' to a list sorted by lower bound, merging it with the last interval when they overlap or touch
+        void append(Members& members, const Interval& i)
+        {
+            if (!members.empty() && (long)i.getMin() <= (long)members.back().getMax() + 1)
+            {
+                if (i.getMax() > members.back().getMax())
+                    members.back() = Interval(members.back().getMin(), i.getMax());
+            }
+            else
+                members.push_back(i);
+        }
+
+        Members normalize(const std::pmr::set<Interval>& intervals)   // sorted by lower bound (std::less<Interval>)
+        {
+            Members members;
+            for (const auto& i : intervals)
+                append(members, i);
+            return members;
+        }
+
+        Members complement(const Members& members)
+        {
+            Members result;
+            long next = 0;   // the first character not yet known to be in the set or in the result
+            for (const auto& i : members)
+            {
+                if ((long)i.getMin() > next)
+                    result.emplace_back(static_cast<CHARSET_TYPE>(next), i.getMin() - 1);
+                next = (long)i.getMax() + 1;
+            }
+            if (next <= (long)MAX_CHAR)
+                result.emplace_back(static_cast<CHARSET_TYPE>(next), MAX_CHAR);
+            return result;
+        }
+
+        Members membersOf(const Set* s)
+        {
+            if (auto* interval = dynamic_cast<const Interval*>(s))
+                return { *interval };
+            if (auto* multi = dynamic_cast<const MultiInterval*>(s))
+                return normalize(multi->getIntervals());
+            if (auto* anti = dynamic_cast<const MultiAntiInterval*>(s))
+                return complement(normalize(anti->getIntervals()));
+            if (s == WholeSet::get())
+                return { Interval(0, MAX_CHAR) };
+            return {};   // EmptySet
+        }
+
+        Members intersect(const Members& a, const Members& b)
+        {
+            Members result;
+            size_t i = 0, j = 0;
+            while (i < a.size() && j < b.size())
+            {
+                CHARSET_TYPE min = std::max(a[i].getMin(), b[j].getMin());
+                CHARSET_TYPE max = std::min(a[i].getMax(), b[j].getMax());
+                if (min <= max)
+                    result.emplace_back(min, max);
+                if (a[i].getMax() < b[j].getMax())
+                    i++;
+                else
+                    j++;
+            }
+            return result;
+        }
+
+        Members unite(const Members& a, const Members& b)
+        {
+            Members all(a);
+            all.insert(all.end(), b.begin(), b.end());
+            std::sort(all.begin(), all.end(), [](const Interval& x, const Interval& y) { return x.getMin() < y.getMin(); });
+            Members result;
+            for (const auto& i : all)
+                append(result, i);
+            return result;
+        }
+
+        bool isWhole(const Members& members)
+        {
+            return members.size() == 1 && members[0].getMin() == 0 && members[0].getMax() == MAX_CHAR;
+        }
+
+        // a new MultiInterval or MultiAntiInterval of 'arena' holding (or excluding) the intervals of 'members'
+        template <typename Multi>
+        const Multi* makeMulti(const Members& members, Arena& arena)
+        {
+            auto multi = arena.make<Multi>(arena);
+            for (const auto& i : members)
+                multi->addInterval(i);
+            return multi;
+        }
+
+        // the canonical set holding 'members': EmptySet, WholeSet, Interval, or the multi class needing fewer intervals
+        const Set* makeSet(const Members& members, Arena& arena)
+        {
+            if (members.empty())
+                return EmptySet::get();
+            if (isWhole(members))
+                return WholeSet::get();
+            if (members.size() == 1)
+                return arena.make<Interval>(members[0]);
+            Members excluded = complement(members);
+            if (excluded.size() < members.size())
+                return makeMulti<MultiAntiInterval>(excluded, arena);
+            return makeMulti<MultiInterval>(members, arena);
+        }
+    }
+
+    const Set* Set::combine(const Set* a, const Set* b, Operation operation, Arena& arena)
+    {
+        assert(a && b);
+        Members x = membersOf(a), y = membersOf(b);
+        switch (operation)
+        {
+        case Operation::Intersection:
+            return makeSet(intersect(x, y), arena);
+        case Operation::Union:
+            return makeSet(unite(x, y), arena);
+        case Operation::Difference:
+            return makeSet(intersect(x, complement(y)), arena);
+        }
+        assert(false);
+        return EmptySet::get();
+    }
+
+    bool Set::sameMembers(const Set& a, const Set& b)
+    {
+        Members x = membersOf(&a), y = membersOf(&b);
+        return std::equal(x.begin(), x.end(), y.begin(), y.end(),
+            [](const Interval& i, const Interval& j) { return i.getMin() == j.getMin() && i.getMax() == j.getMax(); });
+    }
+
     const Interval* Set::convertToInterval(const Set* s, Arena& arena)
     {
         auto *interval = dynamic_cast<const Interval*>(s);
@@ -1014,17 +1152,17 @@ namespace RegularExpression
 
     const Set* EmptySet::intersectWith(const Set* i, Arena& arena) const
     {
-        return get();
+        return combine(this, i, Operation::Intersection, arena);
     }
 
     const Set* EmptySet::unionWith(const Set* i, Arena& arena) const
     {
-        return i;
+        return combine(this, i, Operation::Union, arena);
     }
 
     const Set* EmptySet::substract(const Set* i, Arena& arena) const
     {
-        return get();
+        return combine(this, i, Operation::Difference, arena);
     }
 
     const Set* EmptySet::reverse(Arena& arena) const
@@ -1034,7 +1172,7 @@ namespace RegularExpression
 
     bool EmptySet::operator ==(const Set& s) const
     {
-        return &s == get();
+        return sameMembers(*this, s);
     }
 
     const Set* EmptySet::clone(Arena& arena) const
@@ -1063,17 +1201,17 @@ namespace RegularExpression
 
     const Set* WholeSet::intersectWith(const Set* i, Arena& arena) const
     {
-        return i;
+        return combine(this, i, Operation::Intersection, arena);
     }
 
     const Set* WholeSet::unionWith(const Set* i, Arena& arena) const
     {
-        return get();
+        return combine(this, i, Operation::Union, arena);
     }
 
     const Set* WholeSet::substract(const Set* i, Arena& arena) const
     {
-        return i->reverse(arena);
+        return combine(this, i, Operation::Difference, arena);
     }
 
     const Set* WholeSet::reverse(Arena& arena) const
@@ -1083,7 +1221,7 @@ namespace RegularExpression
 
     bool WholeSet::operator ==(const Set& s) const
     {
-        return &s == get();
+        return sameMembers(*this, s);
     }
 
     const Set* WholeSet::clone(Arena& arena) const
@@ -1135,15 +1273,9 @@ namespace RegularExpression
         return false;
     }
 
-    const Interval* Interval::intersectWith(const Interval &i, Arena& arena) const
+    const Set* Interval::intersectWith(const Interval &i, Arena& arena) const
     {
-        if (m_min <= i.getMax() && m_min >= i.getMin())
-            return arena.make<Interval>(m_min, m_max > i.getMax() ? i.getMax() : m_max);
-        else if (m_max <= i.getMax() && m_max >= i.getMin())
-            return arena.make<Interval>(m_min < i.getMin() ? i.getMin() : m_min, m_max);
-        else if (m_min <= i.getMin() && m_max >= i.getMax())
-            return arena.make<Interval>(i);
-        return nullptr;
+        return combine(this, &i, Operation::Intersection, arena);
     }
 
     const Set* Interval::unionWith(const Interval &i, Arena& arena) const
@@ -1189,85 +1321,23 @@ namespace RegularExpression
 
     const Set* Interval::intersectWith(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i);
-        if (interval)
-        {
-            auto intersect = intersectWith(*interval, arena);
-            if (intersect)
-                return intersect;
-            return EmptySet::get();
-        }
-        auto *multi = dynamic_cast<const MultiInterval*>(i);
-        if (multi)
-        {
-            auto intersect = multi->intersectWith(*this, arena);
-            if (intersect)
-                return intersect;
-            return EmptySet::get();
-        }
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
-        if (multiAnti)
-            return multiAnti->intersectWith(*this, arena);
-        auto *whole = dynamic_cast<const WholeSet*>(i);
-        if (whole)
-            return clone(arena);
-
-        return EmptySet::get();
+        return combine(this, i, Operation::Intersection, arena);
     }
 
     const Set* Interval::unionWith(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i);
-        if (interval)
-            return unionWith(*interval, arena);
-        auto *multi = dynamic_cast<const MultiInterval*>(i);
-        if (multi)
-            return multi->unionWith(*this, arena);
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
-        if (multiAnti)
-            return multiAnti->unionWith(*this, arena);
-        auto *whole = dynamic_cast<const WholeSet*>(i);
-        if (whole)
-            return WholeSet::get();
-
-        return clone(arena);   // result of intersect with empty set
+        return combine(this, i, Operation::Union, arena);
     }
 
     const Set* Interval::substract(const Set* i, Arena& arena) const
     {
-        auto *interval = dynamic_cast<const Interval*>(i);
-        if (interval)
-            return substract(*interval, arena);
-        auto *multi = dynamic_cast<const MultiInterval*>(i);
-        if (multi)
-        {
-            const Set* res = arena.make<Interval>(*this);
-            for (const auto& interval : multi->getIntervals())
-            {
-                res = res->substract(arena.make<Interval>(interval), arena);
-            }
-            return res;
-        }
-        auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i);
-        if (multiAnti)
-        {
-            const Set* res = EmptySet::get();
-            for (const auto& antiInterval : multiAnti->getIntervals())
-            {
-                const Set* temp = intersectWith(antiInterval, arena);
-                res = res->unionWith(temp, arena);
-            }
-            return res;
-        }
-        auto *whole = dynamic_cast<const WholeSet*>(i);
-        if (whole)
-            return EmptySet::get();
-
-        return clone(arena);
+        return combine(this, i, Operation::Difference, arena);
     }
 
     const Set* Interval::reverse(Arena& arena) const
     {
+        if (m_min == 0 && m_max == MAX_CHAR)
+            return EmptySet::get();
         auto anti = arena.make<MultiAntiInterval>(arena);
         anti->addInterval(*this);
         return anti;
@@ -1275,17 +1345,7 @@ namespace RegularExpression
 
     bool Interval::operator==(const Set & s) const
     {
-        auto* interval = dynamic_cast<const Interval*>(&s);
-        if (interval)
-        {
-            return getMin() == interval->getMin() && getMax() == interval->getMax();
-        }
-        auto* multiInterval = dynamic_cast<const MultiInterval*>(&s);
-        if (multiInterval && multiInterval->getIntervals().size()==1)
-        {
-            return operator==(*multiInterval->getIntervals().begin());
-        }
-        return false;
+        return sameMembers(*this, s);
     }
 
     const Set* Interval::clone(Arena& arena) const
@@ -1371,20 +1431,7 @@ namespace RegularExpression
 
     const Set* MultiInterval::intersectWith(const Interval &i, Arena& arena) const
     {
-        auto multi = arena.make<MultiInterval>(arena);
-        for (const auto& interval : m_intervals)
-        {
-            auto intersect = interval.intersectWith(i, arena);
-            if (intersect)
-                multi->addInterval(*intersect);
-        }
-        auto interval = convertToInterval(multi, arena);
-        if (interval)
-            return interval;
-        else if (multi->getIntervals().size())
-            return multi;
-        else
-            return nullptr;
+        return combine(this, &i, Operation::Intersection, arena);
     }
 
     const Set* MultiInterval::unionWith(const Interval &i, Arena& arena) const
@@ -1399,168 +1446,31 @@ namespace RegularExpression
 
     const Set* MultiInterval::intersectWith(const Set* i, Arena& arena) const
     {
-        if (i == EmptySet::get())
-            return i;
-        else if (i == WholeSet::get())
-            return clone(arena);
-
-        auto multi = arena.make<MultiInterval>(arena);
-        const Set* res = multi;
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-        {
-            for (const auto& part : m_intervals)
-            {
-                auto intersect = interval->intersectWith(part, arena);
-                if (intersect)
-                    multi->addInterval(*intersect);
-            }
-        }
-        else if (auto *multiI = dynamic_cast<const MultiInterval*>(i))
-        {
-            for (const auto& part1 : m_intervals)
-            {
-                for (const auto& part2 : multiI->m_intervals)
-                {
-                    auto intersect = part1.intersectWith(part2, arena);
-                    if (intersect)
-                        multi->addInterval(*intersect);
-                }
-            }
-        }
-        if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            for (const auto& inter : m_intervals)
-            {
-                const Set* rest = arena.make<Interval>(inter);
-                for (const auto& anti : multiAnti->getIntervals())
-                {
-                    rest = rest->substract(arena.make<Interval>(anti), arena);
-                }
-                res = res->unionWith(rest, arena);
-            }
-        }
-
-        auto set = convertToInterval(res, arena);
-        if (set)
-            return set;
-        auto *resMulti = dynamic_cast<const MultiInterval*>(res);
-        if (resMulti && resMulti->getIntervals().size())
-            return res;
-        else
-            return EmptySet::get();
+        return combine(this, i, Operation::Intersection, arena);
     }
 
     const Set* MultiInterval::unionWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-            return unionWith(*interval, arena);
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
-        {
-            auto res = arena.make<MultiInterval>(*this, arena);
-            for (const auto& part : multi->m_intervals)
-                res->addInterval(part);
-            auto set = convertToInterval(res, arena);
-            if (set)
-                return set;
-            else if (res->getIntervals().size())
-                return res;
-        }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            const Set* res = EmptySet::get();
-            for (const auto& antiInterval : multiAnti->getIntervals())
-            {
-                auto temp = antiInterval.substract(arena.make<MultiInterval>(*this, arena), arena);
-                res = res->unionWith(temp, arena);
-            }
-            return res->reverse(arena);
-        }
-        else if (i == WholeSet::get())
-            return WholeSet::get();
-
-        return EmptySet::get();
+        return combine(this, i, Operation::Union, arena);
     }
 
     const Set* MultiInterval::substract(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-        {
-            const Set* res = EmptySet::get();
-            for (const auto& inter : getIntervals())
-            {
-                auto temp = inter.substract(*interval, arena);
-                res = res->unionWith(temp, arena);
-            }
-            return res;
-        }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
-        {
-            const Set* res = EmptySet::get();
-            for (const auto& interval : multi->getIntervals())
-            {
-                const Set* res2 = EmptySet::get();
-                for (const auto& inter : getIntervals())
-                {
-                    auto temp = inter.substract(interval, arena);
-                    res2 = res2->unionWith(temp, arena);
-                }
-                if (res != EmptySet::get())
-                    res = res->intersectWith(res2, arena);
-                else
-                    res = res2;
-            }
-            return res;
-        }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            const Set* res = EmptySet::get();
-            for (const auto& antiInterval : multiAnti->getIntervals())
-            {
-                const Set* temp = intersectWith(antiInterval, arena);
-                res = res->unionWith(temp, arena);
-            }
-            return res;
-        }
-        else if (i == WholeSet::get())
-            return EmptySet::get();
-
-        return clone(arena);
+        return combine(this, i, Operation::Difference, arena);
     }
 
     const Set* MultiInterval::reverse(Arena& arena) const
     {
-        auto anti = arena.make<MultiAntiInterval>(arena);
-        for (const auto& interval : getIntervals())
-        {
-            anti->addInterval(interval);
-        }
-        return anti;
+        // keeps the excluded intervals as they are: \S, \D and \W are written as the predefined sets they exclude
+        Members members = normalize(getIntervals());
+        if (members.empty() || isWhole(members))
+            return makeSet(complement(members), arena);
+        return makeMulti<MultiAntiInterval>(members, arena);
     }
 
     bool MultiInterval::operator==(const Set & s) const
     {
-        if (auto* multiInterval = dynamic_cast<const MultiInterval*>(&s))
-        {
-            if (multiInterval && getIntervals().size() != multiInterval->getIntervals().size())
-                return false;
-            auto iter1 = m_intervals.begin();
-            auto iter2 = multiInterval->m_intervals.begin();
-            for (
-                ; iter1 != m_intervals.end()
-                ; iter1++, iter2++)
-            {
-                if (!iter1->operator==(*iter2))
-                    return false;
-            }
-            return true;
-        }
-        else if (auto* interval = dynamic_cast<const Interval*>(&s))
-        {
-            if (getIntervals().size() != 1)
-                return false;
-            return m_intervals.begin()->operator==(*interval);
-        }
-        return false;
+        return sameMembers(*this, s);
     }
 
     const Set* MultiInterval::clone(Arena& arena) const
@@ -1650,160 +1560,40 @@ namespace RegularExpression
 
     const Set* MultiAntiInterval::intersectWith(const Interval &i, Arena& arena) const
     {
-        const Set* res = arena.make<Interval>(i);
-        for (const auto& antiInterval : m_intervals)
-        {
-            res = res->substract(arena.make<Interval>(antiInterval), arena);
-        }
-        return res;
+        return combine(this, &i, Operation::Intersection, arena);
     }
 
     const Set* MultiAntiInterval::unionWith(const Interval &i, Arena& arena) const
     {
-        const Set* rest = EmptySet::get();
-        for (const auto& antiInterval : m_intervals)
-        {
-            auto res = antiInterval.substract(i, arena);
-            rest = rest->unionWith(res, arena);
-        }
-        auto res = arena.make<MultiAntiInterval>(arena);
-        auto *interval = dynamic_cast<const Interval*>(rest);
-        if (interval)
-        {
-            res->addInterval(*interval);
-            return res;
-        }
-        auto *multi = dynamic_cast<const MultiInterval*>(rest);
-        if (multi)
-        {
-            for (const auto& interval : multi->getIntervals())
-            {
-                res->addInterval(interval);
-            }
-            return res;
-        }
-        return res;
+        return combine(this, &i, Operation::Union, arena);
     }
 
     const Set* MultiAntiInterval::intersectWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-        {
-            return intersectWith(*interval, arena);
-        }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
-        {
-            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
-            for (const auto& interval : multi->getIntervals())
-            {
-                res = res->intersectWith(arena.make<Interval>(interval), arena);
-            }
-            return res;
-        }
-        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
-            for (const auto& interval : antiMulti->getIntervals())
-            {
-                res = res->unionWith(arena.make<Interval>(interval), arena);
-            }
-            return res;
-        }
-        else if (i == WholeSet::get())
-            return i;
-
-        return EmptySet::get(); // should never happen
+        return combine(this, i, Operation::Intersection, arena);
     }
 
     const Set* MultiAntiInterval::unionWith(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-        {
-            return unionWith(*interval, arena);
-        }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
-        {
-            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
-            for (const auto& interval : multi->getIntervals())
-            {
-                res = res->unionWith(arena.make<Interval>(interval), arena);
-            }
-            return res;
-        }
-        else if (auto *antiMulti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            const Set* res = arena.make<MultiAntiInterval>(*this, arena);
-            for (const auto& interval : antiMulti->getIntervals())
-            {
-                res = res->intersectWith(arena.make<Interval>(interval), arena);
-            }
-            return res;
-        }
-        else if (i == WholeSet::get())
-            return WholeSet::get();
-
-        return clone(arena);
+        return combine(this, i, Operation::Union, arena);
     }
 
     const Set* MultiAntiInterval::substract(const Set* i, Arena& arena) const
     {
-        if (auto *interval = dynamic_cast<const Interval*>(i))
-        {
-            const Set* res = i;
-            for (const auto& inter : getIntervals())
-            {
-                res = res->unionWith(arena.make<Interval>(inter), arena);
-            }
-            return res->reverse(arena);
-        }
-        else if (auto *multi = dynamic_cast<const MultiInterval*>(i))
-        {
-            const Set* res = i;
-            for (const auto& inter : getIntervals())
-            {
-                res = res->unionWith(arena.make<Interval>(inter), arena);
-            }
-            return res->reverse(arena);
-        }
-        else if (auto *multiAnti = dynamic_cast<const MultiAntiInterval*>(i))
-        {
-            return multiAnti->reverse(arena)->substract(this->reverse(arena), arena);
-        }
-        else if (i == WholeSet::get())
-            return EmptySet::get();
-
-        return clone(arena);
+        return combine(this, i, Operation::Difference, arena);
     }
 
     const Set* MultiAntiInterval::reverse(Arena& arena) const
     {
-        auto multi = arena.make<MultiInterval>(arena);
-        for (const auto& interval : getIntervals())
-        {
-            multi->addInterval(interval);
-        }
-        return multi;
+        Members excluded = normalize(getIntervals());
+        if (excluded.empty() || isWhole(excluded))
+            return makeSet(excluded, arena);
+        return makeMulti<MultiInterval>(excluded, arena);
     }
 
     bool MultiAntiInterval::operator==(const Set & s) const
     {
-        if (auto* interval = dynamic_cast<const MultiAntiInterval*>(&s))
-        {
-            if (getIntervals().size() != interval->getIntervals().size())
-                return false;
-
-            auto iter1 = m_intervals.begin();
-            auto iter2 = interval->m_intervals.begin();
-            for (
-                ; iter1 != m_intervals.end()
-                ; iter1++, iter2++)
-            {
-                if (!iter1->operator==(*iter2))
-                    return false;
-            }
-            return true;
-        }
-        return false;
+        return sameMembers(*this, s);
     }
 
     const Set* MultiAntiInterval::clone(Arena& arena) const

@@ -2,7 +2,7 @@
 
 Status: needs-triage
 Category: enhancement
-Related: [04](04-unicode-property-classes.md), [generator-errors 10](../../generator-errors/issues/10-set-algebra-operations-are-wrong.md) (must be fixed first: the set operations give wrong results)
+Related: [04](04-unicode-property-classes.md), [generator-errors 10](../../generator-errors/issues/10-set-algebra-operations-are-wrong.md) (fixed on 2026-12-19: the set operations are correct and their results canonical)
 
 ## Problem
 

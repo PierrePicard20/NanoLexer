@@ -23,10 +23,10 @@ TEST(SetTests, IntervalIntersection2) {
     RegularExpression::Interval i2(30, 40);
 
     auto intersect = i1.intersectWith(i2, arena);
-    ASSERT_EQ(intersect, nullptr);
+    ASSERT_EQ(intersect, RegularExpression::EmptySet::get());
 
     intersect = i2.intersectWith(i1, arena);
-    ASSERT_EQ(intersect, nullptr);
+    ASSERT_EQ(intersect, RegularExpression::EmptySet::get());
 }
 
 TEST(SetTests, IntervalIntersection3) {
@@ -47,10 +47,10 @@ TEST(SetTests, IntervalIntersection4) {
     RegularExpression::Interval i2(21, 40);
 
     auto intersect = i1.intersectWith(i2, arena);
-    ASSERT_EQ(intersect, nullptr);
+    ASSERT_EQ(intersect, RegularExpression::EmptySet::get());
 
     intersect = i2.intersectWith(i1, arena);
-    ASSERT_EQ(intersect, nullptr);
+    ASSERT_EQ(intersect, RegularExpression::EmptySet::get());
 }
 
 TEST(SetTests, IntervalIntersection5) {

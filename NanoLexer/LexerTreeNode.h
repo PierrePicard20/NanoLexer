@@ -103,10 +103,24 @@ namespace RegularExpression
 	class MultiInterval;
 
     // A character set. The operations create their result in 'arena', or return one of their operands or one of the
-    // static sets (EmptySet, WholeSet): a result is never modified.
+    // static sets (EmptySet, WholeSet): a result is never modified, and an operand is never modified either.
+    //
+    // Invariants of every result of intersectWith, unionWith, substract and reverse (never null):
+    // - an empty result is the EmptySet, a result holding every code point (0 .. MAX_CHAR) is the WholeSet;
+    // - the intervals of a MultiInterval, and the excluded intervals of a MultiAntiInterval, are sorted, disjoint and
+    //   not adjacent (addInterval merges them), and there is at least one.
+    // The operations do not rely on these invariants for their operands: a MultiInterval built empty, or a
+    // MultiAntiInterval excluding nothing or everything, is a valid operand.
+    // operator== compares the characters held, not the representation: an Interval [a-b], a single-interval
+    // MultiInterval and a MultiAntiInterval holding the same characters are equal.
     class Set
     {
     public:
+        enum class Operation { Intersection, Union, Difference };
+        // the binary operations of every class: computed on the normalized lists of intervals of their members
+        static const Set* combine(const Set* a, const Set* b, Operation operation, Arena& arena);
+        static bool sameMembers(const Set& a, const Set& b);
+
         virtual const Set* intersectWith(const Set* i, Arena& arena) const = 0;
         virtual const Set* unionWith(const Set* i, Arena& arena) const = 0;
         virtual const Set* substract(const Set* i, Arena& arena) const = 0;
@@ -177,7 +191,7 @@ namespace RegularExpression
         bool intersects(const Interval &i) const;
         // sets 'merged' and returns true if the union of the two intervals is a single interval
         bool mergeWith(const Interval &i, Interval& merged) const;
-        const Interval* intersectWith(const Interval &i, Arena& arena) const;    // null if disjoint
+        const Set* intersectWith(const Interval &i, Arena& arena) const;    // EmptySet if disjoint, never null
         const Set* unionWith(const Interval &i, Arena& arena) const;
         const Set* substract(const Interval &i, Arena& arena) const;
 
@@ -206,7 +220,7 @@ namespace RegularExpression
         inline const std::pmr::set<Interval>& getIntervals() const { return m_intervals; }
         void addInterval(const Interval &i);
 		void addInterval(const std::pmr::set<Interval>& i);
-        const Set* intersectWith(const Interval &i, Arena& arena) const;    // null if empty
+        const Set* intersectWith(const Interval &i, Arena& arena) const;    // EmptySet if empty, never null
         const Set* unionWith(const Interval &i, Arena& arena) const;
 
         virtual const Set* intersectWith(const Set* i, Arena& arena) const override;
@@ -231,6 +245,7 @@ namespace RegularExpression
         void addInterval(const Interval &i);
         // the same characters as explicit intervals: the whole alphabet minus the excluded intervals
         MultiInterval* toMultiInterval(Arena& arena) const;
+        // the same results as the virtual operations: any canonical set, never null
         const Set* intersectWith(const Interval &i, Arena& arena) const;
         const Set* unionWith(const Interval &i, Arena& arena) const;
 

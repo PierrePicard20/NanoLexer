@@ -142,7 +142,7 @@ namespace
     {
         Interval single((RegularExpression::CHARSET_TYPE)c, (RegularExpression::CHARSET_TYPE)c);
         auto inter = set->intersectWith(&single, arena);
-        return inter != nullptr && inter != EmptySet::get();
+        return inter != EmptySet::get();   // never null
     }
 
     // For each c in 0-255: the condition is true exactly for the members of the set, its inverse exactly for the others.
