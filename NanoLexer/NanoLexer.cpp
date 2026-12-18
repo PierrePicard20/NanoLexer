@@ -29,13 +29,8 @@ std::string getexepath()
 
 namespace
 {
-	bool checkExpressionAndName(const std::string& name, const std::string& expr, NanoLexer::LexerGenerator& lexgen)
+	bool checkName(const std::string& name, NanoLexer::LexerGenerator& lexgen)
 	{
-		if (expr.empty())
-		{
-			lexgen.addErrorMessage("Invalid empty expression");
-			return false;
-		}
 		if (name.empty())
 		{
 			lexgen.addErrorMessage("Invalid empty name");
@@ -69,6 +64,16 @@ namespace
 			count++;
 		}
 		return true;
+	}
+
+	bool checkExpressionAndName(const std::string& name, const std::string& expr, NanoLexer::LexerGenerator& lexgen)
+	{
+		if (expr.empty())
+		{
+			lexgen.addErrorMessage("Invalid empty expression");
+			return false;
+		}
+		return checkName(name, lexgen);
 	}
 
 	const char* mainContextName = "main_context";
@@ -238,6 +243,20 @@ namespace NanoLexer
 		return expreg;
 	}
 
+	void LexerGenerator::declareLexeme(const std::string& name)
+	{
+		if (!checkName(name, *this))
+			return;
+		if (isPredefinedLexemeName(name))
+			addErrorMessage("Declared lexeme name '" + name + "' conflicts with the predefined lexeme '" + name + "_'");
+		else if (isPositionalName(name))
+			addErrorMessage("Declared lexeme name '" + name + "' is reserved for generated names");
+		else if (std::find(declaredLexemes.begin(), declaredLexemes.end(), name) != declaredLexemes.end())
+			addErrorMessage("Duplicate declared lexeme '" + name + "'");
+		else
+			declaredLexemes.push_back(name);
+	}
+
 	LexerGenerator::Expression* LexerGenerator::addVerbatimExpression(const std::string& expr, const std::string& name)
 	{
 		std::string verbatimStr = "\"";
@@ -340,6 +359,18 @@ namespace NanoLexer
 		std::string declarations;
 		std::ostringstream lexNames, nameCases, exprCases, onMatch;
 		std::map<std::string, std::unique_ptr<RegularExpression::LexerContext>> contexts;
+		// an element of the Lexeme enum, with its cases of getLexemeName() and getLexemeExpression()
+		auto addLexeme = [&](const std::string& name, const std::string& expression) {
+			if (lexNames.tellp() > 0)
+			{
+				lexNames << std::endl << "            ";
+				nameCases << std::endl << "                ";
+				exprCases << std::endl << "                ";
+			}
+			lexNames << name << "_,";
+			nameCases << "case Lexeme::" << name << "_: return \"" << name << "\";";
+			exprCases << "case Lexeme::" << name << "_: return \"" << expression << "\";";
+		};
 
 		debugString = "";
 		lexemeCount = 0;
@@ -386,18 +417,7 @@ namespace NanoLexer
 					onMatch << "                    break;" << std::endl;
 				}
 				if (isMainContext)
-				{
-					if (id > 1)
-					{
-						lexNames << std::endl << "            ";
-						nameCases << std::endl << "                ";
-						exprCases << std::endl << "                ";
-					}
-					lexNames << expr.first << "_,";
-					nameCases << "case Lexeme::" << expr.first << "_: return \"" << expr.first << "\";";
-					auto iter = name2expr.find(expr.first);
-					exprCases << "case Lexeme::" << expr.first << "_: return \"" << normalizeExpression(iter->second) << "\";";
-				}
+					addLexeme(expr.first, normalizeExpression(name2expr.find(expr.first)->second));
 				auto tree = expr.second.tree;
 				auto trailingTree = expr.second.trailingTree;
 				auto concatNode = dynamic_cast<RegularExpression::ConcatNode*>(tree);
@@ -431,6 +451,15 @@ namespace NanoLexer
 
 			lexemeCount += context->getLexemeCount();
 		}
+		// the declared lexemes follow the lexemes of the rules; a clash with a rule is checked here, whatever the order of
+		// the calls
+		if (!contextsData.empty() && std::get<0>(contextsData.front()) == mainContextName)
+			for (const auto& name : declaredLexemes)
+				for (const auto& expr : std::get<1>(contextsData.front()))
+					if (expr.first == name)
+						addErrorMessage("Declared lexeme '" + name + "' conflicts with the lexeme of a main-context rule");
+		for (const auto& name : declaredLexemes)
+			addLexeme(name, "<DECLARED>");
 		// end of input and unknown text have their own cases: they never reach the default action
 		onMatch << "                case Lexeme::eof_:" << std::endl;
 		if (hasOnEofCode)

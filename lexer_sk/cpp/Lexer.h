@@ -141,6 +141,17 @@ namespace NanoLexer
                 _nl_unget();
             }
 
+            // Makes 'l' the accepted lexeme: getAcceptedLexeme() returns it, in the action and to the caller of lex().
+            // Any lexeme but Lexeme::eof_: a declared lexeme (%lexeme), the lexeme of another rule, or Lexeme::unknown_,
+            // which makes the text unknown without running the unknown recovery nor the unknown action. From the
+            // unknown action, accepting a lexeme reclassifies the unknown text. Only in a main-context action, as less().
+            void accept(Lexeme l)
+            {
+                assert(_nl_lexer->_nl_inOnMatch);   // in a main-context action
+                assert(l != Lexeme::eof_);
+                _nl_lexer->_nl_accept(l);   // the copy to _nl_saved is harmless: lex() saves the state again at the next lexeme
+            }
+
             // True when the main context has accepted a lexeme in the current attempt.
             inline bool _nl_lexemeFound() const { return _nl_lexer->_nl_accepted != Lexeme::unknown_; }
 
@@ -209,7 +220,7 @@ $(LexerContextsMethods)
                     // unknown text
 $(UnknownRecovery)
                 }
-                _nl_inOnMatch = _nl_accepted != Lexeme::eof_;   // the eof action may not call less(), get() nor unget()
+                _nl_inOnMatch = _nl_accepted != Lexeme::eof_;   // the eof action may not call less(), get(), unget() nor accept()
                 auto _nl_result = current._nl_onMatch();
                 _nl_inOnMatch = false;
                 // an empty lexeme would be matched again by the same rule, forever
@@ -253,7 +264,7 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const bool      _nl_crlfAsNewline;
-        bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get() and unget() are allowed
+        bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get(), unget() and accept() are allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
         _nl_State       _nl_saved;

@@ -52,6 +52,14 @@ namespace NanoLexer
 			std::string unknownAction;	// <<UNKNOWN>> action, the failure code of a %context section
 		};
 
+		// A name of a %lexeme line.
+		struct DeclaredLexeme
+		{
+			int line;
+			std::string name;
+			bool valid = true;	// false when its name is taken by a main-context rule: not added to the generator
+		};
+
 		struct LocatedError
 		{
 			int line;	// 0 when the error has no line
@@ -281,6 +289,7 @@ namespace NanoLexer
 		std::string lexerName = std::filesystem::path(fileName).stem().string();
 		int nameLine = 0;
 		std::vector<Macro> macros;
+		std::vector<DeclaredLexeme> declaredLexemes;
 		std::vector<Context> contexts{ { 0, "", true, {}, 0, "" } };	// main context first
 		std::size_t current = 0;	// index of the context receiving the rules
 		std::string prologue;	// content of the %{ ... %} blocks
@@ -417,6 +426,27 @@ namespace NanoLexer
 						auto offset = lineStarts[index] + brace + 1;
 						if (readBlock(index, brace, code, "%state block"))
 							stateBlocks.push_back({ offset, code });
+					}
+				}
+				else if (section == Section::definitions && directive == "%lexeme")
+				{
+					if (argument.empty())
+						errors.push_back({ number, "%lexeme expects one or more lexeme names" });
+					for (auto rest = argument; !rest.empty(); )
+					{
+						auto [name, next] = splitWord(rest);
+						rest = next;
+						auto previous = std::find_if(declaredLexemes.begin(), declaredLexemes.end(), [&](const DeclaredLexeme& d) { return d.name == name; });
+						if (!isIdentifier(name))
+							errors.push_back({ number, "invalid lexeme name '" + name + "'" });
+						else if (LexerGenerator::isPredefinedLexemeName(name))
+							errors.push_back({ number, "lexeme name '" + name + "' conflicts with the predefined lexeme '" + name + "_'" });
+						else if (LexerGenerator::isPositionalName(name))
+							errors.push_back({ number, "lexeme name '" + name + "' is reserved for generated names" });
+						else if (previous != declaredLexemes.end())
+							errors.push_back({ number, "duplicate lexeme '" + name + "', already declared at line " + std::to_string(previous->line) });
+						else
+							declaredLexemes.push_back({ number, name });
 					}
 				}
 				else if (section == Section::definitions && directive == "%recovery")
@@ -663,6 +693,16 @@ namespace NanoLexer
 				else
 					errors.push_back({ rule.line, "duplicate rule '" + name + "' in %context '" + context.name + "', already used at line " + std::to_string(previous->second) });
 			}
+			// a declared lexeme is an element of the Lexeme enum, as the lexemes of the main-context rules
+			if (isMain)
+				for (auto& declared : declaredLexemes)
+				{
+					auto rule = nameLines.find(declared.name);
+					if (rule == nameLines.end())
+						continue;
+					declared.valid = false;
+					errors.push_back({ declared.line, "lexeme name '" + declared.name + "' already used by the rule at line " + std::to_string(rule->second) });
+				}
 		}
 		if (typeLine && !eofLine)
 			errors.push_back({ typeLine, "missing <<EOF>> action, required with %type to return a '" + returnType + "' at the end of the input" });
@@ -701,6 +741,9 @@ namespace NanoLexer
 					errors.push_back({ line, withoutExpressionName(message) });
 			}
 		};
+		for (const auto& declared : declaredLexemes)
+			if (declared.valid)
+				locate(declared.line, [&] { generator->declareLexeme(declared.name); });
 		if (defaultLine)
 			generator->addDefaultMainContextOnMatch(defaultAction);
 		generator->setReturnType(returnType);

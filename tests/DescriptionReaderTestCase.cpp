@@ -634,3 +634,48 @@ TEST(DescriptionReaderTest, LineStartAnchorErrorsAreLocated) {
                                          "test.nl(4): syntax error at row 3" }),
               errorsOf("M ^a\n%%\n^\na|^b\n"));
 }
+
+// a declared lexeme has no rule: it changes neither the automaton nor the ids of the rules
+TEST(DescriptionReaderTest, DeclaredLexemesMatchHandBuiltGenerator) {
+    std::string expected;
+    {
+        LexerGenerator handBuilt("ReaderHandBuilt");
+        handBuilt.declareLexeme("regex");
+        handBuilt.declareLexeme("template");
+        handBuilt.declareLexeme("number");
+        handBuilt.addExpression("[a-z]+", "word");
+        handBuilt.addExpression("\\/", "slash");
+        expected = debugStringOf(handBuilt);
+    }
+    std::string withoutDeclarations;
+    {
+        LexerGenerator plain("ReaderPlain");
+        plain.addExpression("[a-z]+", "word");
+        plain.addExpression("\\/", "slash");
+        withoutDeclarations = debugStringOf(plain);
+    }
+    ASSERT_EQ(withoutDeclarations, expected);
+    auto description = readDescription("%lexeme regex  template\n%lexeme\tnumber\n%%\n[a-z]+ %name word\n\\/ %name slash\n", "test.nl");
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ((std::vector<std::string>{ "regex", "template", "number" }), description.generator->getDeclaredLexemes());
+    ASSERT_EQ(expected, debugStringOf(*description.generator));
+}
+
+TEST(DescriptionReaderTest, DeclaredLexemeErrorsAreLocated) {
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): %lexeme expects one or more lexeme names" }, errorsOf("%lexeme\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): invalid lexeme name '1regex'" }, errorsOf("%lexeme a 1regex\n%%\nb\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): lexeme name 'eof' conflicts with the predefined lexeme 'eof_'" }, errorsOf("%lexeme eof\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_'" },
+              errorsOf("%lexeme unknown\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): lexeme name '_lexeme_1' is reserved for generated names" }, errorsOf("%lexeme _lexeme_1\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): duplicate lexeme 'regex', already declared at line 1" },
+              errorsOf("%lexeme regex\n%lexeme regex\n%%\na\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): duplicate lexeme 'regex', already declared at line 1" }, errorsOf("%lexeme regex regex\n%%\na\n"));
+    // a name of a main-context rule: given by %name, or generated
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): lexeme name 'word' already used by the rule at line 4" },
+              errorsOf("%lexeme word\n%%\n[0-9]+\n[a-z]+ %name word\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(1): lexeme name 'if' already used by the rule at line 3" }, errorsOf("%lexeme if\n%%\nif\n"));
+    ASSERT_EQ(std::vector<std::string>{ "test.nl(2): unknown directive '%lexeme'" }, errorsOf("%%\n%lexeme regex\na\n"));
+    // pushed-context rules produce no lexeme
+    ASSERT_EQ(std::vector<std::string>{}, errorsOf("%lexeme end\n%%\na %push C\n%context C\nend %pop\n"));
+}

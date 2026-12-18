@@ -111,6 +111,7 @@ Newline     \n|(\r\n)
 | `Name regex` (definitions) | `addMacro` |
 | `%{ ... %}` content (definitions), copied as one block | new `addPrologue` |
 | `%type T` (rules) | new `setReturnType` |
+| `%lexeme X Y ...` (definitions, one or more names, several lines allowed) | new `declareLexeme`, once per name: `Lexeme::X_` without rule, reported by an action with `accept(Lexeme::X_)` (see `.scratch/declared-lexemes/issues/01-declare-lexeme-and-accept.md`) |
 | pattern (any context) | `addExpression` (quoted literals rely on the regex syntax's own `"..."`, so `addVerbatimExpression` is not used) |
 | `%push C` / `%pop` | `setPushContext` / `setPopAction` |
 | `%name X` after a pattern (main context only) | name argument of `addExpression` |

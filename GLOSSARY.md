@@ -16,7 +16,7 @@
 
 **Lexeme name**: the identifier of a main-context rule's lexeme, or of a declared lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
 
-**Declared lexeme**: a lexeme name with no rule, that an action reports for the text its rule matched (for example a JavaScript regex, matched by the rule of `/`). It belongs to no context.
+**Declared lexeme**: a lexeme name with no rule, that an action reports for the text its rule matched with `accept()` (for example a JavaScript regex, matched by the rule of `/`). Declared by `%lexeme` or `declareLexeme()`. It belongs to no context.
 
 **Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.
 
@@ -35,7 +35,7 @@
 **Internal name**: a name of the generated lexer that is not part of its API, such as its position in the input, the methods running the actions and the context methods. Every internal name starts with the reserved prefix `_nl_` (context methods: `_nl_ctx_<context name>`), so that description code cannot collide with one by accident.
 _Avoid_: reserved word
 
-**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
+**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, `accept`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
 

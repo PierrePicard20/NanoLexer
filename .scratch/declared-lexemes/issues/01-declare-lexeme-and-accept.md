@@ -1,6 +1,6 @@
 # Declare lexemes without a rule, and let actions accept them
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 
 ## Problem
@@ -58,6 +58,8 @@ A declared lexeme that no action ever reports is neither an error nor a warning:
 
 Decided by the maintainer on 2026-12-18: a directive to declare a lexeme with no rule rather than only documenting `%type` as the way out; the actions set the accepted lexeme with the existing `_nl_accept()`, exposed as `accept()`; any lexeme but `eof_`. Pushed-context rules get no `%name`, so a declared name cannot clash with them. Independent of action-read-ahead 01: neither blocks the other.
 
+Decided during implementation (2026-12-18): a declared name starting with `_lexeme_` is also refused ("reserved for generated names"), as `%name` already does in the reader, so that it can never clash with a generated `_lexeme_N`. In the library, the clash with a main-context rule is checked by `generateLexer()`, so that the calls can come in any order.
+
 ## Agent Brief
 
 **Category:** enhancement
@@ -75,13 +77,13 @@ See "Expected behavior" above, which is part of this brief.
 - `_nl_State` (C++ skeleton): public `void accept(Lexeme)`.
 
 **Acceptance criteria:**
-- [ ] `%lexeme regex` creates `Lexeme::regex_` after the rule lexemes; `getDebugString()` is unchanged
-- [ ] The naming errors above are reported, located in `nanolex`
-- [ ] The JavaScript regex lexer without `%type` gives `regex_` and `slash_` as listed, and `getAcceptedLexeme()` agrees
-- [ ] `accept()` reclassifies unknown text from `<<UNKNOWN>>`, with both recoveries
-- [ ] In Debug, asserts fire on `accept(Lexeme::eof_)` and on `accept()` from a pushed-context action
-- [ ] A description without `%lexeme` generates the same code as before, apart from the skeleton
-- [ ] The full test suite passes in Debug and Release
+- [x] `%lexeme regex` creates `Lexeme::regex_` after the rule lexemes; `getDebugString()` is unchanged
+- [x] The naming errors above are reported, located in `nanolex`
+- [x] The JavaScript regex lexer without `%type` gives `regex_` and `slash_` as listed, and `getAcceptedLexeme()` agrees
+- [x] `accept()` reclassifies unknown text from `<<UNKNOWN>>`, with both recoveries
+- [x] In Debug, asserts fire on `accept(Lexeme::eof_)` and on `accept()` from a pushed-context action
+- [x] A description without `%lexeme` generates the same code as before, apart from the skeleton
+- [x] The full test suite passes in Debug and Release
 
 **Out of scope:**
 - Declared lexemes in pushed contexts (they produce no lexeme)

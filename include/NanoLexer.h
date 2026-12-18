@@ -116,6 +116,16 @@ namespace NanoLexer
 
 		Expression* getMacro(const std::string& name);
 
+		// Declare a lexeme without rule: the Lexeme enum element 'name_', after the lexemes of the rules, in order of
+		// declaration. It has no state and changes neither the automaton nor the ids of the rules; a main-context action
+		// reports it with accept(Lexeme::name_). As a macro, it belongs to no context. 'name' must be an identifier, not
+		// 'eof' nor 'unknown', not starting with '_lexeme_' (reserved for generated names), declared once, and not the name of a main-context rule
+		// (checked by generateLexer()).
+		void declareLexeme(const std::string& name);
+
+		// The declared lexemes, in order of declaration.
+		inline const std::vector<std::string>& getDeclaredLexemes() const { return declaredLexemes; }
+
 		// Close the current context and open a new one.
 		void newContext(const std::string& name);
 
@@ -255,6 +265,7 @@ namespace NanoLexer
 		std::tuple<std::string, std::vector<std::pair<std::string, Expression>>>				currentContext;
 		bool																					isCurrentContextDuplicate = false;	// declared again by newContext(), only with throwEarly == false
 		std::map<std::string, Expression>														macros;
+		std::vector<std::string>																declaredLexemes;
 		bool																					isLexerGenerated = false;	// generateLexer() can be called once
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);

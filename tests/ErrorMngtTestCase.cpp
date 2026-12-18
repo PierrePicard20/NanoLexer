@@ -466,3 +466,39 @@ TEST(ErrorTest, LineStartAnchorBeforeTrailingContextErrors) {
     ASSERT_EQ("variable trailing context: r or s must have a fixed length in expression 'myExpression'", expressionError("^a+/b+"));
     ASSERT_EQ("end-of-line anchor: r$, r must not match the empty text in expression 'myExpression'", expressionError("^a*$"));
 }
+
+TEST(ErrorTest, DeclaredLexemeNamingErrors) {
+    LexerGenerator lexGen("test", true);
+    lexGen.declareLexeme("regex");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme("regex"), "Duplicate declared lexeme 'regex'");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme(""), "Invalid empty name");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme("1regex"), "Invalid identifier '1regex'");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme("eof"), "Declared lexeme name 'eof' conflicts with the predefined lexeme 'eof_'");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme("unknown"), "Declared lexeme name 'unknown' conflicts with the predefined lexeme 'unknown_'");
+    CHECK_NANOLEXEREXCEPTION(lexGen.declareLexeme("_lexeme_1"), "Declared lexeme name '_lexeme_1' is reserved for generated names");
+    ASSERT_EQ(std::vector<std::string>{ "regex" }, lexGen.getDeclaredLexemes());
+}
+
+// the rules may be added before or after the declaration
+TEST(ErrorTest, DeclaredLexemeNamedLikeAMainContextRule) {
+    {
+        LexerGenerator lexGen("test", true);
+        lexGen.declareLexeme("if");
+        lexGen.addExpression("if");
+        CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Declared lexeme 'if' conflicts with the lexeme of a main-context rule");
+    }
+    {
+        LexerGenerator lexGen("test", true);
+        lexGen.addExpression("[a-z]+", "word");
+        lexGen.declareLexeme("word");
+        CHECK_NANOLEXEREXCEPTION(lexGen.generateLexer(), "Declared lexeme 'word' conflicts with the lexeme of a main-context rule");
+    }
+    {
+        LexerGenerator lexGen("test", true);
+        lexGen.declareLexeme("end");
+        lexGen.addExpression("a")->setPushContext("C");
+        lexGen.newContext("C");
+        lexGen.addExpression("end")->setPopAction();    // not a lexeme
+        lexGen.generateLexer();
+    }
+}

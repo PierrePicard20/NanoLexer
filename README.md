@@ -279,6 +279,46 @@ On `R"x(a)y")x" b`, the lexemes are `R"x(a)y")x"` (the `)y"` inside closes a raw
 - What the action did before an `unget()` is not undone.
 - `get` and `unget` are members of the lexer state: in an action or in `%state` code, `get` hides `std::get` for an unqualified use, even after `using namespace std;`: `get<0>(t)` does not compile there, write `std::get<0>(t)`. A `%state` member cannot be named `get` or `unget`. A context can still be named `get`.
 
+### Reporting another lexeme: `accept` and declared lexemes
+
+Without `%type`, `lex()` returns an element of the `Lexeme` enum, which has `unknown_`, `eof_` and the lexemes of the main-context rules. An action that recognizes another lexeme than its rule declares it with `%lexeme` in the definitions section, and reports it with `accept()`:
+
+```
+%lexeme regex
+%state {
+    bool regexAllowed = true;   // a '/' here starts a regular expression: no operand before it
+}
+%%
+[a-z]+      %name id        { regexAllowed = false; return getAcceptedLexeme(); }
+[=;]        %name op        { regexAllowed = true; return getAcceptedLexeme(); }
+\/          %name slash     {
+                                if (regexAllowed)
+                                {
+                                    for (int c = get(); c != Traits::eof() && c != '\n'; c = get())
+                                        if (c == '/')
+                                        {
+                                            regexAllowed = false;
+                                            accept(Lexeme::regex_);
+                                            return getAcceptedLexeme();
+                                        }
+                                    less(1);
+                                }
+                                regexAllowed = true;
+                                return getAcceptedLexeme();
+                            }
+[ \t\n]+                    {}
+```
+
+On `a = /b/ ; c / d`, the lexemes are `id_`, `op_`, `regex_` (`/b/`), `op_`, `id_`, `slash_` (`/`), `id_`.
+
+- `%lexeme name...` takes one or more names separated by blanks; several lines are allowed. With the library, call `LexerGenerator::declareLexeme(name)` once per name.
+- A declared lexeme is the element `name_` of `Lexeme`, after the lexemes of the rules, in order of declaration. It has no rule and no state: the automaton and the ids of the rules do not change. `getLexemeName()` returns its name, `getLexemeExpression()` returns `<DECLARED>`. As a macro, it belongs to no context.
+- Its name must be an identifier, not `eof` nor `unknown`, not starting with `_lexeme_` (reserved for the generated names `_lexeme_N`), declared once, and not the name of a main-context rule (given by `%name` or generated, such as `if`). A declared lexeme that no action reports is neither an error nor a warning: the actions are not analysed.
+- `void accept(Lexeme l)` makes `l` the accepted lexeme: `getAcceptedLexeme()` returns it, in the action and to the caller of `lex()`. Any element but `eof_` is allowed: a declared lexeme, the lexeme of another rule (to reclassify the text), or `unknown_`. From the unknown action, accepting a lexeme reclassifies the unknown text. From a rule, `accept(Lexeme::unknown_)` makes the text unknown, without running the unknown recovery nor the unknown action.
+- `accept` has the scope of `less`: the actions of the main-context rules (pushing rules included), the default action and the unknown action. Not the end-of-input action, not an action of a pushed context, and not from outside the lexer. An `assert` checks it in Debug, and also that `l` is not `eof_`.
+- `accept` does not return from `lex()`: an action still returns a value, `getAcceptedLexeme()` without `%type`. With `%type`, declared lexemes are rarely needed: the action returns a token of its own type.
+- `accept` is a member of the lexer state: a `%state` member cannot be named `accept`.
+
 ---
 
 ## Contexts
