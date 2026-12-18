@@ -417,7 +417,7 @@ catch (const NanoLexerException& e)
 | Pattern         | Description |
 |-----------------|-------------|
 | `x`             | Match the character `x` |
-| `.`             | Any character (byte) except newline |
+| `.`             | Any character (code point) except newline |
 | `[xyz]`         | Either `x`, `y`, or `z` |
 | `[abj-oZ]`      | Either `a`, `b`, any letter from `j` through `o`, or `Z` |
 | `[^A-Z]`        | Any character except those in the interval `A-Z` |
@@ -432,7 +432,9 @@ catch (const NanoLexerException& e)
 | `\X`            | If `X` is `a b f n r t v`: ANSI-C escape. Otherwise: literal `X` (used to escape operators such as `*`) |
 | `\0`            | Null character (ASCII 0) |
 | `\267`          | Character with octal value 267 |
-| `\x3d`          | Character with hexadecimal value `3d` |
+| `\x3d`          | Character with hexadecimal value `3d`: exactly two hex digits |
+| `\u{4E2D}`, `\x{4E2D}` | Code point U+4E2D: 1 to 6 hex digits, at most `10FFFF` (see [Unicode](#unicode)) |
+| `é`             | A non-ASCII character, written in UTF-8: one code point (see [Unicode](#unicode)) |
 | `(r)`           | Match the expression `r` |
 | `ab`            | Concatenation: `a` followed by `b` |
 | `a\|b`          | Alternative: either `a` or `b` |
@@ -452,6 +454,8 @@ catch (const NanoLexerException& e)
 | `\w`, `\W`      | A word character `[0-9A-Za-z_]`; any character but a word character |
 | `\d`, `\D`      | A digit `[0-9]`; any character but a digit |
 | `\s`, `\S`      | A space `[\t\n\v\f\r ]`; any character but a space |
+
+The classes are ASCII only, also in a lexer over code points: `\d` is `[0-9]` and does not match `٣` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)). Their negations (`\W`, `\D`, `\S`, and `[^...]`) include every code point outside them.
 
 The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
@@ -522,6 +526,28 @@ lexGen.addExpression("[ \\n]",       "blank");
 
 To match the character `^` itself, write `\^` or `"^"`, or use `addVerbatimExpression()`.
 
+### Unicode
+
+The characters of the rules are Unicode code points, from U+0000 to U+10FFFF. NanoLexer is meant for lexers of programming languages: where a Unicode convention and the needs of such a lexer disagree, the latter win.
+
+```cpp
+lexGen.addExpression("[\\u{4E00}-\\u{9FFF}]+", "han");     // CJK ideographs
+lexGen.addExpression("\\x{1F600}",             "grinning");
+lexGen.addExpression("caf\xC3\xA9",            "cafe");     // "café", written in UTF-8
+```
+
+- A code point is written `\u{...}` or `\x{...}`, with 1 to 6 hex digits, at most `10FFFF`; anything else after `\u` is an error. `\xHH`, with exactly two hex digits, keeps its meaning.
+- A non-ASCII character written in a rule is read as UTF-8, and is one code point: `é` is U+00E9. Invalid UTF-8 in a rule is an error.
+- Nothing is normalized, neither the rules nor the input: a decomposed `é` (`e` followed by U+0301) in a rule is two code points and does not match a precomposed `é`. Write `\u{E9}` when in doubt.
+- `\u{D800}` to `\u{DFFF}` are single surrogates: `\u{D83D}\u{DE00}` is two characters, not U+1F600.
+- `.` is any code point but `\n`: it matches U+2028, U+2029 and U+0085, which some languages count as line ends.
+
+The generated lexer reads one character of its string type (`CharT`) at a time, without decoding it:
+
+- `std::u32string` holds one code point per character: it is the type for full Unicode.
+- With `std::wstring` on Windows and `std::u16string`, a character above U+FFFF is two surrogates, and a rule on `\u{1F600}` never matches it.
+- With `std::string`, a character is a byte, 0 to 255: a rule on a code point above U+00FF never matches, and the UTF-8 bytes of `é` are two characters that a rule on `é` does not match. The generator does not warn about it: it does not know the string type the lexer will be used with.
+
 ---
 
 ## Future developments
@@ -532,7 +558,7 @@ To match the character `^` itself, write `\^` or `"^"`, or use `addVerbatimExpre
 - Source code generation improvements
 - Refactoring of legacy code
 - Additional regular expression patterns
-- Multi-byte character support
+- Decoding of UTF-8 and UTF-16 input, Unicode property classes (`\p{L}`)
 
 ---
 

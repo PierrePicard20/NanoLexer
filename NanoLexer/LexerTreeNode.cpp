@@ -36,7 +36,7 @@ namespace std
 
 namespace RegularExpression
 {
-    std::string char2stringExpr(unsigned char v)
+    std::string char2stringExpr(CHARSET_TYPE v)
     {
         switch (v)
         {
@@ -55,12 +55,12 @@ namespace RegularExpression
             {
                 // printable characters
                 str = "'";
-                str += v;
+                str += static_cast<char>(v);
                 str += "'";
             }
             else
             {
-                str = std::to_string(v);
+                str = std::to_string(static_cast<unsigned long>(v));
             }
             return str;
         }
@@ -1635,17 +1635,16 @@ namespace RegularExpression
 
     MultiInterval* MultiAntiInterval::toMultiInterval(Arena& arena) const
     {
-        constexpr int alphabetEnd = std::numeric_limits<CHARSET_TYPE>::max() + 1;
         auto multi = arena.make<MultiInterval>(arena);
-        int next = 0;   // the first character not yet known to be excluded or added
+        long next = 0;   // the first character not yet known to be excluded or added
         for (const auto& excluded : m_intervals)
         {
-            if (excluded.getMin() > next)
+            if ((long)excluded.getMin() > next)
                 multi->addInterval(Interval(static_cast<CHARSET_TYPE>(next), excluded.getMin() - 1));
-            next = std::max(next, excluded.getMax() + 1);
+            next = std::max(next, (long)excluded.getMax() + 1);
         }
-        if (next < alphabetEnd)
-            multi->addInterval(Interval(static_cast<CHARSET_TYPE>(next), alphabetEnd - 1));
+        if (next <= (long)MAX_CHAR)
+            multi->addInterval(Interval(static_cast<CHARSET_TYPE>(next), MAX_CHAR));
         return multi;
     }
 

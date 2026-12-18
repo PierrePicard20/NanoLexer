@@ -29,6 +29,7 @@ set (SRCS
 	LessTestCase.cpp
 	GetUngetTestCase.cpp
 	AcceptTestCase.cpp
+	CodePointTestCase.cpp
 	)
 
 set (HEADERS
@@ -46,6 +47,7 @@ set (GEN_HEADERS
 	${GEN_DIR}/RollbackLexer.h
 	${GEN_DIR}/SkipAttemptLexer.h
 	${GEN_DIR}/SkipOneCharLexer.h
+	${GEN_DIR}/UnicodeLexer.h
 	)
 
 file(GLOB LEXER_SKELETONS ${CMAKE_SOURCE_DIR}/lexer_sk/cpp/*)

@@ -43,4 +43,4 @@ _Avoid_: reserved word
 
 **Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.
 
-**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose that it reads `\r\n` as a single `\n`, for all the rules. A `\r` alone is never a line end.
+**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose other line ends that it reads as a single `\n`, for all the rules (today `\r\n`). Any other character, `\r` alone included, is an ordinary character for `.`, `^` and `$`.

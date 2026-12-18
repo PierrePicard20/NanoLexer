@@ -17,7 +17,7 @@ s4:['a'-'z']->s2;else->accept 1;
 }
 
 TEST_F(LexerFixture, Lexer02) {
-    strings exprRegs{ "[0-9]+\\$", "[0-9]+€" };
+    strings exprRegs{ "[0-9]+\\$", "[0-9]+\\x80" };
     auto debugStr{ generateDebugStr(exprRegs) };
 
     auto expected =

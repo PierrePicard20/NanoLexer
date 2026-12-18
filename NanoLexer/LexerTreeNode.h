@@ -46,9 +46,13 @@ namespace std
 
 namespace RegularExpression
 {
-    using CHARSET_TYPE=unsigned char;
+    // A character is a Unicode code point: the characters are 0 .. MAX_CHAR.
+    using CHARSET_TYPE=char32_t;
+    constexpr CHARSET_TYPE MAX_CHAR = 0x10FFFF;
 
-    std::string char2stringExpr(unsigned char v);
+    // The C++ expression of a character, compared with an int in the generated code: a character literal for a printable
+    // ASCII character or a usual escape, else a decimal number.
+    std::string char2stringExpr(CHARSET_TYPE v);
 
     // Memory of the syntax tree nodes and character sets of one LexerGenerator (docs/adr/0001-syntax-tree-in-monotonic-arena.md).
     // They are referenced by raw pointers and never destroyed one by one: releasing the arena's buffer is the whole

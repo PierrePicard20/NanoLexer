@@ -22,7 +22,7 @@ namespace RegularExpression
     namespace
     {
         // the characters are 0 .. alphabetEnd-1
-        constexpr int alphabetEnd = std::numeric_limits<CHARSET_TYPE>::max() + 1;
+        constexpr int alphabetEnd = (int)MAX_CHAR + 1;
 
         // The intervals of a set of single characters or of a MultiInterval.
         std::vector<Interval> intervalsOf(const Set* set)

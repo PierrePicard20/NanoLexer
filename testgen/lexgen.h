@@ -12,5 +12,6 @@ void genArithmeticExpressionLexer();
 void genCppLexer();
 void genCMultilineCommentLexer();
 void genStateLexers();
+void genUnicodeLexer();
 
 #endif

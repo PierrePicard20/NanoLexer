@@ -11,6 +11,7 @@ set(SRCS
 	cppLexer.cpp
 	simpleLexer1.cpp
 	stateLexers.cpp
+	unicodeLexer.cpp
 	)
 	
 set(HEADERS
