@@ -368,7 +368,7 @@ namespace RegularExpression
                 {
                     // no rule can match here. As in any state, a character is read before the failure: the unknown text
                     // is never empty, and the main context still sees the end of the input
-                    scode << (ctx.isMainContext ? "{if (_nl_get()==Traits::eof()) goto _nl_eof; " : "{_nl_get(); ")
+                    scode << (ctx.isMainContext ? "{if (_nl_get()==_nl_eofValue) goto _nl_eof; " : "{_nl_get(); ")
                           << (ctx.withOnFailure ? "goto _nl_fail;}" : "return false;}") << std::endl;
                 }
             }
@@ -403,22 +403,22 @@ namespace RegularExpression
         if (hasEnd)
         {
             // a rule r$: the end of the input is a line end, without any character to give back
-            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) {";
+            scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue) {";
             printAction(ctx, scode, getIdLexAtEnd(), false, true);
             scode << "}" << std::endl;
         }
         else if (givesBack)
         {
             // the end of the input ends the match as another character does: there is still s to read again
-            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_state" << GetId() << "_matched;" << std::endl;
+            scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue) goto _nl_state" << GetId() << "_matched;" << std::endl;
         }
         else if (ctx.isMainContext)
         {
-            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;" << std::endl;
+            scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue) goto _nl_eof;" << std::endl;
         }
         else
         {
-            scode << "_nl_c = _nl_get(); if (_nl_c==Traits::eof())" << (ctx.withOnFailure?" goto _nl_fail;":" return false;") << std::endl;
+            scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue)" << (ctx.withOnFailure?" goto _nl_fail;":" return false;") << std::endl;
         }
         if ((GetId() == 0) && !ctx.isMainContext && ctx.withNoread)
         {

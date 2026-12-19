@@ -31,6 +31,7 @@ set (SRCS
 	AcceptTestCase.cpp
 	CodePointTestCase.cpp
 	SetAlgebraTestCase.cpp
+	InputDecodingTestCase.cpp
 	)
 
 set (HEADERS
@@ -115,6 +116,10 @@ set (NL_LEXERS
 	NlAcceptUnknown
 	NlAcceptUnknownSkipOne
 	NlAcceptPush
+	NlDecode
+	NlDecodeTrailing
+	NlDecodeSkipOne
+	NlEofMember
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

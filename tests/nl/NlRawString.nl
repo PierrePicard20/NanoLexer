@@ -16,7 +16,7 @@ R\"[a-z]*\(     {
                     const std::size_t openLength = getMatchString().size();
                     const std::string close = ")" + std::string(getMatchString().substr(2, openLength - 3)) + "\"";
                     int read = 0;
-                    for (int c = get(); c != Traits::eof(); c = get())
+                    for (int c = get(); c != eof; c = get())
                     {
                         read++;
                         auto text = getMatchString();

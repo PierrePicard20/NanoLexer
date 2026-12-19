@@ -151,12 +151,12 @@ TEST(UnicodeLexerTest, MatchesCodePoints) {
     ASSERT_EQ(expected, lexAll(text));
 }
 
-// Without input decoding, a std::string lexer reads bytes: the UTF-8 bytes of é are two characters below U+0100, so the
-// rule on U+00E9 does not match them.
-TEST(UnicodeLexerTest, StringLexerReadsBytes) {
+// With the option codeUnits, a std::string lexer reads bytes: the UTF-8 bytes of é are two characters below U+0100, so
+// the rule on U+00E9 does not match them. Without it, they are decoded (tests/InputDecodingTestCase.cpp).
+TEST(UnicodeLexerTest, StringLexerWithCodeUnitsReadsBytes) {
     using Lexer = UnicodeLexer<std::string>;
     std::string text = "\xC3\xA9";
-    Lexer lexer(text);
+    Lexer lexer(text, { .codeUnits = true });
     ASSERT_EQ(Lexer::Lexeme::other_, lexer.lex());
     ASSERT_EQ("\xC3", lexer.getMatchString());
     ASSERT_EQ(Lexer::Lexeme::other_, lexer.lex());

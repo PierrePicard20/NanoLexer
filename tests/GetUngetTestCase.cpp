@@ -21,7 +21,7 @@ namespace
     template <typename Lexer, typename Kind>
     Tokens<Kind> lexTokens(const std::string& text, bool crlfAsNewline = false)
     {
-        Lexer lexer(text, crlfAsNewline);
+        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
         Tokens<Kind> tokens;
         for (auto token = lexer.lex(); token.kind != Kind::end; token = lexer.lex())
         {

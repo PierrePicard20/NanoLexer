@@ -19,7 +19,7 @@ A JavaScript line comment written `//.*` swallows a U+2028. A description can wr
 
 ## Expected behavior
 
-1. The constructor argument `bool crlfAsNewline` is replaced by a mask `lineEnds` of the line ends read as a single `\n`. Bits: `CrLf`, `Cr` (a `\r` not followed by `\n`), `Nel`, `LsPs`, `VtFf`. Ready-made combinations, including `LineEnds::Uts18` (all of them). Default: none, `\n` only. No backward compatibility is needed (no users yet).
+1. The field `bool crlfAsNewline` of the constructor's `Options` struct (introduced by [02](02-decode-utf8-utf16-input.md)) is replaced by a mask `lineEnds` of the line ends read as a single `\n`. Bits: `CrLf`, `Cr` (a `\r` not followed by `\n`), `Nel`, `LsPs`, `VtFf`. Ready-made combinations, including `LineEnds::Uts18` (all of them). Default: none, `\n` only. No backward compatibility is needed (no users yet).
 2. As today for `\r\n`, it all happens in `_nl_get()` / `_nl_unget()`: the automaton does not depend on the option, and `.`, `[^\n]`, `\n`, `^` and `$` agree. `_nl_atLineStart()` (which tests the previous position for `\n` today) and `less(n)` (which moves a cut inside `\r\n`) follow the mask.
 3. The match string and length keep the original characters.
 4. Update [ADR 0003](../../../docs/adr/0003-crlf-read-as-newline.md) (the option becomes a mask; `\r` alone can be a line end) and the glossary entry **Line end**.
@@ -28,5 +28,5 @@ A JavaScript line comment written `//.*` swallows a U+2028. A description can wr
 
 ## Notes
 
-- NEL, LS and PS are above U+00FF: their bits are meaningful only once characters are code points, in a `std::u32string` lexer or after input decoding ([02](02-decode-utf8-utf16-input.md)). In a `std::string` lexer without decoding, the byte 0x85 is a UTF-8 continuation byte, not NEL: the `Nel` bit must not read it as a line end.
+- NEL, LS and PS are above U+00FF: their bits are meaningful only once characters are code points, in a `std::u32string` lexer or after input decoding ([02](02-decode-utf8-utf16-input.md)). In a `std::string` lexer the byte 0x85 is a UTF-8 continuation byte, not NEL: once [02](02-decode-utf8-utf16-input.md) decodes the input, NEL is the two positions `C2 85`. With the option `codeUnits` (Latin-1), decide whether the byte 0x85 is NEL.
 - An idea for later: a predefined `\R` (any line end of RL1.6), for descriptions that want to name line ends without the option.

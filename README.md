@@ -108,7 +108,7 @@ catch (const NanoLexerException& e)
     {
         // [...]
         bool _nl_main(){
-            int _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            int _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             switch (_nl_c){
             case '\t': case ' ': goto _nl_state1;
             case '(': _nl_lexer->_nl_accept((Lexeme)7); return true;
@@ -124,14 +124,14 @@ catch (const NanoLexerException& e)
             return _nl_lexemeFound();
         _nl_state1:
             _nl_lexer->_nl_accept((Lexeme)9);
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             switch (_nl_c){
             case '\t': case ' ': goto _nl_state1;
             }
             return true;
         _nl_state2:
             _nl_lexer->_nl_accept((Lexeme)2);
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             switch (_nl_c){
             case '.': goto _nl_state4;
             default:
@@ -140,16 +140,16 @@ catch (const NanoLexerException& e)
             return true;
         _nl_state3:
             _nl_lexer->_nl_accept((Lexeme)1);
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             if ((_nl_c>='A'&&_nl_c<='Z')||(_nl_c>='a'&&_nl_c<='z')) goto _nl_state3;
             return true;
         _nl_state4:
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             if (_nl_c>='0'&&_nl_c<='9') goto _nl_state5;
             return _nl_lexemeFound();
         _nl_state5:
             _nl_lexer->_nl_accept((Lexeme)2);
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             if (_nl_c>='0'&&_nl_c<='9') goto _nl_state5;
             return true;
         _nl_eof:
@@ -193,11 +193,13 @@ int main()
 
 ### Windows line ends
 
-By default, `\r\n` is read as two characters. `.` matches any character except `\n`, so it also matches the `\r` of a Windows line end: `.+` on `abc\r\n` gives `abc\r`. Set the optional second argument of the constructor to read `\r\n` as a single `\n`:
+By default, `\r\n` is read as two characters. `.` matches any character except `\n`, so it also matches the `\r` of a Windows line end: `.+` on `abc\r\n` gives `abc\r`. Set the option `crlfAsNewline` of the constructor to read `\r\n` as a single `\n`:
 
 ```cpp
-ArithmeticLexer lexer(input, true);    // crlfAsNewline
+ArithmeticLexer lexer(input, {.crlfAsNewline = true});
 ```
+
+The second argument of the constructor is a struct `Options` of the lexer class, written with designated initializers; its other field is `codeUnits` (see [Unicode](#unicode)).
 
 The choice is made for each lexer object; the lexer does not have to be generated again. With the option on:
 
@@ -232,8 +234,8 @@ On `1..2`, the rule `bound` matches `1..` and keeps `1`: the lexemes are `bound 
 
 - `n` is unsigned and counts positions of the input, as `getMatchLength()` does.
 - `n` greater than `getMatchLength()` gives nothing back (and fails an `assert` in Debug).
-- With the option `crlfAsNewline`, a `\r\n` is one character and is never cut: if `n` falls between its `\r` and its `\n`, the whole `\r\n` is given back. On `abc\r\n`, the rule `[a-z\r]+\n` with `less(getMatchLength() - 1)` keeps `abc` with the option, `abc\r` without it.
-- **A lexeme of length 0 makes `lex()` loop forever**: the same rule matches the same text again, since an action cannot change which rules apply. This happens with `less(0)`, and also with `less(1)` on a lexeme `\r\n` when the option is on. An `assert` reports it in Debug; the behavior is the same without it.
+- A character is never cut: if `n` falls inside a character of several positions, the whole character is given back. Such a character is a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a `\r\n` with the option `crlfAsNewline`. On `abc\r\n`, the rule `[a-z\r]+\n` with `less(getMatchLength() - 1)` keeps `abc` with the option, `abc\r` without it.
+- **A lexeme of length 0 makes `lex()` loop forever**: the same rule matches the same text again, since an action cannot change which rules apply. This happens with `less(0)`, and also when `n` falls inside the first character: `less(1)` on a lexeme `\r\n` when the option is on, or on a lexeme `é` in UTF-8. An `assert` reports it in Debug; the behavior is the same without it.
 - `less` may be called in the actions of the main-context rules (pushing rules included), in the default action and in the unknown action. Not in the end-of-input action (the lexeme has length 0), not in an action of a pushed context, and not from outside the lexer: an `assert` checks it in Debug.
 - In the action of a pushing rule, the text given back may include text read by the pushed context: the effects of that context's actions are kept, they are not undone.
 - In the action of a rule `r/s`, the lexeme is already `r` alone: `less` shortens `r`.
@@ -245,7 +247,7 @@ To keep only a part of a lexeme as its value (the text of a string literal witho
 
 Some lexemes cannot be described by a regular expression: in a C++ raw string literal `R"delim( ... )delim"`, the closing sequence depends on the opening one. An action of the main context can read past its match with `get()` and give characters back with `unget()`:
 
-- `int get()` reads the next character, which becomes part of the lexeme: `getMatchString()` and `getMatchLength()` include it, in the action and to the caller of `lex()`. At the end of the input, it returns `Traits::eof()` and does not move.
+- `int get()` reads the next character, which becomes part of the lexeme: `getMatchString()` and `getMatchLength()` include it, in the action and to the caller of `lex()`. At the end of the input, it returns `eof`, a constant of the lexer class (-1), and does not move. Compare with `eof`, not with `Traits::eof()`, which is the character U+FFFF for a 16-bit `CharT`.
 - `void unget()` gives back the last character read. The next call to `lex()` reads it again.
 
 The rule below matches the opening `R"delim(`, then reads up to `)delim"`. When the closing sequence is missing, it gives back everything it read: the lexeme is the opening alone, and the rest of the text is lexed again.
@@ -256,7 +258,7 @@ R\"[a-z]*\(     {
                     const std::size_t openLength = getMatchString().size();
                     const std::string close = ")" + std::string(getMatchString().substr(2, openLength - 3)) + "\"";
                     int read = 0;
-                    for (int c = get(); c != Traits::eof(); c = get())
+                    for (int c = get(); c != eof; c = get())
                     {
                         read++;
                         auto text = getMatchString();
@@ -271,13 +273,14 @@ R\"[a-z]*\(     {
 
 On `R"x(a)y")x" b`, the lexemes are `R"x(a)y")x"` (the `)y"` inside closes a raw string of delimiter `y`, not this one), then `b`. On `R"x(ab cd`, they are `R"x(` (unterminated), `ab`, `cd`. `less(openLength)` would give back the same text as the `unget()` loop.
 
-- With the option `crlfAsNewline`, `get()` reads a `\r\n` as one character `\n`, and `unget()` gives the whole `\r\n` back: `unget()` counts characters, where `less(n)` counts positions.
+- `get()` reads one character, which may cover several positions: a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a `\r\n`, read as `\n` with the option `crlfAsNewline`. `unget()` gives the whole character back: `unget()` counts characters, where `less(n)` counts positions.
 - `get` and `unget` have the scope of `less`: the actions of the main-context rules (pushing rules included: their action runs after the pushed context has returned), the default action and the unknown action. Not the end-of-input action, not an action of a pushed context (the generated code there may already have read the character after the match: a `get()` would desynchronize the scan), and not from outside the lexer: an `assert` checks it in Debug.
 - `unget()` never steps back before the beginning of the lexeme: an `assert` checks it in Debug.
-- **Do not call `unget()` after a `get()` that returned `Traits::eof()`**: `get()` did not move, so `unget()` would give back a real character of the lexeme. This misuse is not detected. Test the value returned by `get()` before giving it back.
+- **Do not call `unget()` after a `get()` that returned `eof`**: `get()` did not move, so `unget()` would give back a real character of the lexeme. This misuse is not detected. Test the value returned by `get()` before giving it back.
 - **A lexeme left empty makes `lex()` loop forever**, as with `less(0)`: the same rule matches the same text again. An `assert` in `lex()` reports it in Debug.
 - What the action did before an `unget()` is not undone.
 - `get` and `unget` are members of the lexer state: in an action or in `%state` code, `get` hides `std::get` for an unqualified use, even after `using namespace std;`: `get<0>(t)` does not compile there, write `std::get<0>(t)`. A `%state` member cannot be named `get` or `unget`. A context can still be named `get`.
+- `eof` is a constant of the lexer class: a `%state` member named `eof` hides it in the actions and in `%state` code (the generated code is not affected, it tests an internal name). Write the lexer class name before it there, or choose another name.
 
 ### Reporting another lexeme: `accept` and declared lexemes
 
@@ -294,7 +297,7 @@ Without `%type`, `lex()` returns an element of the `Lexeme` enum, which has `unk
 \/          %name slash     {
                                 if (regexAllowed)
                                 {
-                                    for (int c = get(); c != Traits::eof() && c != '\n'; c = get())
+                                    for (int c = get(); c != eof && c != '\n'; c = get())
                                         if (c == '/')
                                         {
                                             regexAllowed = false;
@@ -362,13 +365,13 @@ catch (const NanoLexerException& e)
     {
         // [...]
         bool _nl_main(){
-            int _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            int _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             switch (_nl_c){
             case '/': goto _nl_state1;
             }
             return _nl_lexemeFound();
         _nl_state1:
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) goto _nl_eof;
+            _nl_c = _nl_get(); if (_nl_c==eof) goto _nl_eof;
             switch (_nl_c){
             case '*': if (_nl_ctx_Comment()){ _nl_lexer->_nl_accept((Lexeme)1); return true;}else return _nl_lexemeFound();
             }
@@ -384,7 +387,7 @@ catch (const NanoLexerException& e)
         bool _nl_ctx_Comment(){
             int _nl_c;
         _nl_state0:
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+            _nl_c = _nl_get(); if (_nl_c==eof) return false;
         _nl_state0_noread:
             switch (_nl_c){
             case '*': goto _nl_state2;
@@ -393,11 +396,11 @@ catch (const NanoLexerException& e)
             }
             return false;
         _nl_state1:
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+            _nl_c = _nl_get(); if (_nl_c==eof) return false;
             if (!((_nl_c=='*'))) goto _nl_state1;
             goto _nl_state0_noread;
         _nl_state2:
-            _nl_c = _nl_get(); if (_nl_c==Traits::eof()) return false;
+            _nl_c = _nl_get(); if (_nl_c==eof) return false;
             switch (_nl_c){
             case '/': return true;
             default:
@@ -542,11 +545,25 @@ lexGen.addExpression("caf\xC3\xA9",            "cafe");     // "café", written 
 - `\u{D800}` to `\u{DFFF}` are single surrogates: `\u{D83D}\u{DE00}` is two characters, not U+1F600.
 - `.` is any code point but `\n`: it matches U+2028, U+2029 and U+0085, which some languages count as line ends.
 
-The generated lexer reads one character of its string type (`CharT`) at a time, without decoding it:
+The generated lexer decodes its input into code points, according to the size of its code unit (`CharT`):
 
-- `std::u32string` holds one code point per character: it is the type for full Unicode.
-- With `std::wstring` on Windows and `std::u16string`, a character above U+FFFF is two surrogates, and a rule on `\u{1F600}` never matches it.
-- With `std::string`, a character is a byte, 0 to 255: a rule on a code point above U+00FF never matches, and the UTF-8 bytes of `é` are two characters that a rule on `é` does not match. The generator does not warn about it: it does not know the string type the lexer will be used with.
+| String type | Read as | `é` | `中` | U+1F600 |
+|---|---|---|---|---|
+| `std::string`, `std::u8string` | UTF-8 | 2 positions | 3 positions | 4 positions |
+| `std::u16string`, `std::wstring` on Windows | UTF-16 | 1 position | 1 position | 2 positions (surrogate pair) |
+| `std::u32string`, `std::wstring` on Linux | not decoded | 1 position | 1 position | 1 position |
+
+Each is one character for the rules, `get()` and `unget()`. `getMatchString()` and `getMatchLength()`, and the argument of `less(n)`, stay in positions (code units) of the input.
+
+- **Invalid input is read, not rejected.** A lone UTF-16 surrogate is one character, its own value (U+D800 to U+DFFF), as a rule on `\u{D800}` names it. Each byte that does not belong to a valid UTF-8 sequence (truncated sequence, overlong form, encoded surrogate, value beyond U+10FFFF, stray continuation byte) is one character U+DC00 + byte, between U+DC80 and U+DCFF: valid input never gives these values, nothing is lost, and a U+FFFD in the text stays distinct from an error. `.` and the negated classes match them; to report invalid bytes as a lexeme, write a rule such as `[\u{DC80}-\u{DCFF}]+`.
+- **The option `codeUnits`** reads one code unit per character, without decoding: for a `std::string` holding Latin-1 (a byte 0xE9 then matches a rule on `é`), or UCS-2. With it, a `std::string` lexer cannot match a code point above U+00FF.
+
+  ```cpp
+  ArithmeticLexer lexer(latin1Text, {.codeUnits = true});
+  ```
+- A 4-byte `CharT` is not checked: a value beyond U+10FFFF or a surrogate is read as is, and matches `.` and the negated classes but no other set (0xFFFFFFFF reads as the end of the input).
+- A byte order mark (U+FEFF) is an ordinary character: the lexer does not skip it. Remove it before lexing, or write a rule for it.
+- The generator does not know the string type the lexer will be used with: it does not warn about a rule that a type cannot match (a code point above U+00FF with `codeUnits` on a `std::string`).
 
 ---
 
@@ -558,7 +575,7 @@ The generated lexer reads one character of its string type (`CharT`) at a time, 
 - Source code generation improvements
 - Refactoring of legacy code
 - Additional regular expression patterns
-- Decoding of UTF-8 and UTF-16 input, Unicode property classes (`\p{L}`)
+- Unicode property classes (`\p{L}`)
 
 ---
 

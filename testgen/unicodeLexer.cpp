@@ -1,7 +1,8 @@
 #include "lexgen.h"
 
-// Rules on code points beyond U+00FF, for a lexer over std::u32string (tests/CodePointTestCase.cpp). Non-ASCII characters
-// are written as UTF-8 bytes, so that this file does not depend on the source encoding of the compiler.
+// Rules on code points beyond U+00FF, for lexers over every string type (tests/CodePointTestCase.cpp,
+// tests/InputDecodingTestCase.cpp). Non-ASCII characters are written as UTF-8 bytes, so that this file does not depend on
+// the source encoding of the compiler.
 void genUnicodeLexer()
 {
     try
@@ -14,6 +15,8 @@ void genUnicodeLexer()
         lexGen.addExpression("\\x{1F600}", "grinning");         // beyond U+FFFF
         lexGen.addExpression("[a-z]+", "word");
         lexGen.addExpression("[ ]+", "space");
+        lexGen.addExpression("[\\u{DC80}-\\u{DCFF}]", "escaped");  // a byte of invalid UTF-8
+        lexGen.addExpression("[\\u{D800}-\\u{DFFF}]", "surrogate"); // a lone UTF-16 surrogate
         lexGen.addExpression(".", "other");                     // any code point but '\n'
 
         lexGen.generateLexer();

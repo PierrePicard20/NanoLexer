@@ -21,12 +21,12 @@ struct NlJsRegexToken
                     {
                         // reads up to the closing '/', outside of a class [...], stopping at a line end
                         bool inClass = false;
-                        for (int c = get(); c != Traits::eof() && c != '\n'; c = get())
+                        for (int c = get(); c != eof && c != '\n'; c = get())
                         {
                             if (c == '\\')
                             {
                                 c = get();
-                                if (c == Traits::eof() || c == '\n')
+                                if (c == eof || c == '\n')
                                     break;
                             }
                             else if (c == '[')

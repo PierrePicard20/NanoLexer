@@ -8,7 +8,7 @@
 \<          %push Tag       {
                                 // the tag "<...>" takes a '!' just after it
                                 int c = get();
-                                if (c != '!' && c != Traits::eof())
+                                if (c != '!' && c != eof)
                                     unget();
                                 return getAcceptedLexeme();
                             }

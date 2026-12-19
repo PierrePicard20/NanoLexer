@@ -32,7 +32,7 @@ namespace
     template <typename Lexer>
     Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
     {
-        Lexer lexer(text, crlfAsNewline);
+        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
         return lexAll(lexer);
     }
 
@@ -172,7 +172,7 @@ TEST(TrailingContextTest, CrlfIsGivenBackAsAWholeInPushedContext) {
     using Lexer = NlTrailingCrlfLexer<std::string>;
     using L = Lexer::Lexeme;
     const std::string text = "{ab\r\n\r\nx\r\n}\r\n";
-    Lexer lexer(text, true);
+    Lexer lexer(text, {.crlfAsNewline = true});
     ASSERT_EQ((Lexemes<Lexer>{ {L::block_, "{ab\r\n\r\nx\r\n}"}, {L::new_line_, "\r\n"} }), lexAll(lexer));
     ASSERT_EQ(3 + 8, lexer.getWords());     // "{ab" and "{ab\r\n\r\nx"
     ASSERT_EQ(102, lexer.getLines());       // the first and the third alone, the second followed by "x", itself read again

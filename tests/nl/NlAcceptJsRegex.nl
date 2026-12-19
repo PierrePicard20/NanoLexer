@@ -13,7 +13,7 @@
                                 if (regexAllowed)
                                 {
                                     // reads up to the closing '/', stopping at a line end
-                                    for (int c = get(); c != Traits::eof() && c != '\n'; c = get())
+                                    for (int c = get(); c != eof && c != '\n'; c = get())
                                     {
                                         if (c == '/')
                                         {

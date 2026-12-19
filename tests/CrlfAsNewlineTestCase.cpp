@@ -33,7 +33,7 @@ namespace
     template <typename Lexer>
     Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline)
     {
-        Lexer lexer(text, crlfAsNewline);
+        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
         return lexAll(lexer);
     }
 }
@@ -70,7 +70,7 @@ TEST(CrlfAsNewlineTest, WideStringInput) {
     using Lexer = NlLineEndsLexer<std::wstring>;
     using L = Lexer::Lexeme;
     const std::wstring text = L"abc\r\ndef\r";
-    Lexer lexer(text, true);
+    Lexer lexer(text, {.crlfAsNewline = true});
     const std::vector<std::pair<L, std::wstring>> expected = { {L::text_, L"abc"}, {L::new_line_, L"\r\n"}, {L::text_, L"def\r"}, {L::eof_, L""} };
     for (const auto& [lexeme, str] : expected)
     {
@@ -99,7 +99,7 @@ TEST(CrlfAsNewlineTest, PushingRuleOfMainContextGivesBackThePair) {
     using Lexer = NlCrlfPushLexer<std::string>;
     using L = Lexer::Lexeme;
     const std::string text = "<<\r\n>a";
-    Lexer lexer(text, true);
+    Lexer lexer(text, {.crlfAsNewline = true});
     ASSERT_EQ((Lexemes<Lexer>{ {L::_lexeme_1_, "<<\r\n>"}, {L::word_, "a"} }), lexAll(lexer));
     ASSERT_EQ(1, lexer.getLines());
 }
@@ -110,7 +110,7 @@ TEST(CrlfAsNewlineTest, PushingRuleGivesBackALoneCharacter) {
     using L = Lexer::Lexeme;
     for (const auto& [text, lines] : std::vector<std::pair<std::string, int>>{ {"<\n>", 1}, {"<\r>", 100}, {"<\r\r\n>", 101} })
     {
-        Lexer lexer(text, true);
+        Lexer lexer(text, {.crlfAsNewline = true});
         ASSERT_EQ((Lexemes<Lexer>{ {L::_lexeme_1_, text} }), lexAll(lexer));
         ASSERT_EQ(lines, lexer.getLines());
     }
@@ -121,7 +121,7 @@ TEST(CrlfAsNewlineTest, PushingRuleOfPushedContextGivesBackThePair) {
     using Lexer = NlCrlfPushLexer<std::string>;
     using L = Lexer::Lexeme;
     const std::string text = "<@@\r\nx\r\n>a";
-    Lexer lexer(text, true);
+    Lexer lexer(text, {.crlfAsNewline = true});
     ASSERT_EQ((Lexemes<Lexer>{ {L::_lexeme_1_, "<@@\r\nx\r\n>"}, {L::word_, "a"} }), lexAll(lexer));
     ASSERT_EQ(1, lexer.getWords());
     ASSERT_EQ(1, lexer.getLines());

@@ -29,7 +29,7 @@ namespace
     template <typename Lexer>
     Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
     {
-        Lexer lexer(text, crlfAsNewline);
+        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
         return lexAll(lexer);
     }
 
@@ -41,7 +41,7 @@ namespace
     // The lexemes of NlLineEndContexts.nl and the actions run in its pushed contexts.
     void checkContexts(const std::string& text, const Lexemes<Contexts>& lexemes, const std::string& log, bool crlfAsNewline = false)
     {
-        Contexts lexer(text, crlfAsNewline);
+        Contexts lexer(text, {.crlfAsNewline = crlfAsNewline});
         EXPECT_EQ(lexemes, lexAll(lexer)) << text;
         EXPECT_EQ(log, lexer.getLog()) << text;
     }

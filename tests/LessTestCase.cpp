@@ -32,7 +32,7 @@ namespace
     template <typename Lexer>
     Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
     {
-        Lexer lexer(text, crlfAsNewline);
+        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
         return lexAll(lexer);
     }
 
@@ -118,7 +118,7 @@ TEST(LessTest, CrlfRoundedToZeroLengthFailsAnAssert) {
     auto lexCutLineEnd = [](bool crlfAsNewline)
         {
             std::string text = "\r\n";
-            Less lexer(text, crlfAsNewline);
+            Less lexer(text, {.crlfAsNewline = crlfAsNewline});
             lexer.cutLineEnds(1);
             return lexAll(lexer);
         };

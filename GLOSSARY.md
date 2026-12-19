@@ -35,7 +35,7 @@
 **Internal name**: a name of the generated lexer that is not part of its API, such as its position in the input, the methods running the actions and the context methods. Every internal name starts with the reserved prefix `_nl_` (context methods: `_nl_ctx_<context name>`), so that description code cannot collide with one by accident.
 _Avoid_: reserved word
 
-**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, `accept`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
+**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, `accept`, `eof`, `Options`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
 
@@ -43,4 +43,9 @@ _Avoid_: reserved word
 
 **Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.
 
-**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose other line ends that it reads as a single `\n`, for all the rules (today `\r\n`). Any other character, `\r` alone included, is an ordinary character for `.`, `^` and `$`.
+**Character**: one value read by the rules: a Unicode code point decoded from the input, or one element of the input when the lexer reads code units. A character may cover several positions: a UTF-8 sequence, a UTF-16 surrogate pair, a line end read as `\n`. An element of the input that is not part of valid encoded text is still one character.
+_Avoid_: char (for an element of the input string)
+
+**Position**: one element (code unit) of the input string. The match string and the match length are counted in positions, and so is the argument of `less(n)`; `get()` and `unget()` move by characters.
+
+**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose, with an option of its constructor, other line ends that it reads as a single `\n`, for all the rules (today `\r\n`). Any other character, `\r` alone included, is an ordinary character for `.`, `^` and `$`.

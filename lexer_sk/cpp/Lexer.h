@@ -38,6 +38,27 @@ namespace NanoLexer
     public:
         using CharT = typename _nl_String::value_type;
         using Traits = typename _nl_String::traits_type;
+        static_assert(sizeof(CharT) == 1 || sizeof(CharT) == 2 || sizeof(CharT) == 4, "the code unit must be 1, 2 or 4 bytes");
+
+        // Returned by get() at the end of the input: no character has this value, whatever CharT (unlike Traits::eof(),
+        // which is the character U+FFFF for a 16-bit CharT).
+        static constexpr int eof = -1;
+    private:
+        // The value the generated code tests: an internal name, which description code cannot hide (a %state member
+        // named eof hides the public constant in the actions).
+        static constexpr int _nl_eofValue = eof;
+    public:
+
+        // Options of the constructor, written with designated initializers: XLexer lexer(text, {.crlfAsNewline = true});
+        struct Options
+        {
+            // "\r\n" is read as a single '\n' by all the rules. The match string and length keep the '\r'.
+            // Beware: the pattern "\r\n" then never matches the text "\r\n"; write '\n' instead.
+            bool crlfAsNewline = false;
+            // Every code unit of the input is one character, not decoded: for a std::string holding Latin-1, or UCS-2.
+            // Without it, a 1-byte CharT is read as UTF-8 and a 2-byte CharT as UTF-16; a 4-byte CharT is never decoded.
+            bool codeUnits = false;
+        };
 
 		enum class Lexeme
 		{
@@ -60,27 +81,144 @@ namespace NanoLexer
 
             explicit _nl_State($(LexerName)Lexer* l) : _nl_lexer{ l } {}
 
-            // Returns the character at the current position, or Traits::eof() at the end of the input.
-            // With the option crlfAsNewline, "\r\n" is one character '\n' covering two positions.
+            // Returns the character at the current position, or eof at the end of the input. A character may cover
+            // several positions:
+            // - unless the option codeUnits is set, a 1-byte CharT is decoded as UTF-8 and a 2-byte CharT as UTF-16 (a
+            //   4-byte CharT is read as is). Invalid input is still read: a lone surrogate is its own value, and each byte
+            //   that does not belong to a valid UTF-8 sequence is one character U+DC00 + byte (U+DC80-U+DCFF);
+            // - with the option crlfAsNewline, "\r\n" is one character '\n' covering two positions.
             int _nl_get()
             {
                 if (_nl_lexer->_nl_start + _nl_nbRead == _nl_lexer->_nl_end)
-                    return (int)Traits::eof();
-                CharT _nl_c = _nl_lexer->_nl_start[_nl_nbRead++];
+                    return _nl_eofValue;
+                CharT _nl_c = _nl_lexer->_nl_start[_nl_nbRead];
+                if constexpr (sizeof(CharT) == 1)
+                {
+                    if (_nl_unit(_nl_nbRead) >= 0x80 && !_nl_lexer->_nl_codeUnits)
+                    {
+                        int _nl_length;
+                        int _nl_cp = _nl_decodeUtf8(_nl_nbRead, _nl_length);
+                        if (_nl_length == 0)
+                            _nl_cp = 0xDC00 + (int)_nl_unit(_nl_nbRead), _nl_length = 1;
+                        _nl_nbRead += _nl_length;
+                        return _nl_cp;
+                    }
+                }
+                else if constexpr (sizeof(CharT) == 2)
+                {
+                    unsigned _nl_u = _nl_unit(_nl_nbRead);
+                    if (_nl_u >= 0xD800 && _nl_u <= 0xDBFF && !_nl_lexer->_nl_codeUnits
+                        && _nl_lexer->_nl_start + _nl_nbRead + 1 != _nl_lexer->_nl_end)
+                    {
+                        unsigned _nl_low = _nl_unit(_nl_nbRead + 1);
+                        if (_nl_low >= 0xDC00 && _nl_low <= 0xDFFF)
+                        {
+                            _nl_nbRead += 2;
+                            return (int)(0x10000 + ((_nl_u - 0xD800) << 10) + (_nl_low - 0xDC00));
+                        }
+                    }
+                }
+                _nl_nbRead++;
                 if (_nl_c == CharT('\r') && _nl_lexer->_nl_crlfAsNewline && _nl_lexer->_nl_start + _nl_nbRead != _nl_lexer->_nl_end
                     && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n'))
-                    _nl_c = _nl_lexer->_nl_start[_nl_nbRead++];
-                return (int)Traits::to_int_type(_nl_c);
+                    _nl_nbRead++;
+                return (int)_nl_unit(_nl_nbRead - 1);
             }
 
-            // Gives back the last character read by _nl_get(), which must not have returned Traits::eof(). Always step
-            // back with it: a character may cover two positions.
+            // Gives back the last character read by _nl_get(), which must not have returned eof. Always step back with
+            // it: a character may cover several positions.
             void _nl_unget()
             {
                 _nl_nbRead--;
                 if (_nl_lexer->_nl_crlfAsNewline && _nl_nbRead > 0 && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n')
                     && _nl_lexer->_nl_start[_nl_nbRead - 1] == CharT('\r'))
                     _nl_nbRead--;
+                else
+                    _nl_nbRead = _nl_characterStart(_nl_nbRead);
+            }
+
+            // Value of the code unit at position i of the lexeme, without sign extension.
+            unsigned _nl_unit(int i) const
+            {
+                if constexpr (sizeof(CharT) == 1)
+                    return (unsigned char)_nl_lexer->_nl_start[i];
+                else if constexpr (sizeof(CharT) == 2)
+                    return (unsigned short)_nl_lexer->_nl_start[i];
+                else
+                    return (unsigned)_nl_lexer->_nl_start[i];
+            }
+
+            // Decodes the UTF-8 sequence starting at position i of the lexeme (its first byte is at least 0x80). Returns
+            // its code point and sets 'length' to its number of bytes, or sets 'length' to 0 when the bytes at i do not
+            // form a valid sequence (overlong form, encoded surrogate, beyond U+10FFFF, truncated, continuation byte).
+            int _nl_decodeUtf8(int i, int& length) const
+            {
+                unsigned _nl_b = _nl_unit(i), _nl_lo = 0x80, _nl_hi = 0xBF, _nl_cp;
+                length = 0;
+                int _nl_n;
+                if (_nl_b >= 0xC2 && _nl_b <= 0xDF)
+                    _nl_n = 2, _nl_cp = _nl_b & 0x1F;
+                else if (_nl_b >= 0xE0 && _nl_b <= 0xEF)
+                {
+                    _nl_n = 3, _nl_cp = _nl_b & 0x0F;
+                    if (_nl_b == 0xE0) _nl_lo = 0xA0;           // overlong
+                    else if (_nl_b == 0xED) _nl_hi = 0x9F;      // surrogates
+                }
+                else if (_nl_b >= 0xF0 && _nl_b <= 0xF4)
+                {
+                    _nl_n = 4, _nl_cp = _nl_b & 0x07;
+                    if (_nl_b == 0xF0) _nl_lo = 0x90;           // overlong
+                    else if (_nl_b == 0xF4) _nl_hi = 0x8F;      // beyond U+10FFFF
+                }
+                else
+                    return 0;
+                if (_nl_lexer->_nl_end - (_nl_lexer->_nl_start + i) < _nl_n)
+                    return 0;
+                for (int _nl_k = 1; _nl_k < _nl_n; _nl_k++)
+                {
+                    unsigned _nl_c = _nl_unit(i + _nl_k);
+                    if (_nl_c < _nl_lo || _nl_c > _nl_hi)
+                        return 0;
+                    _nl_cp = (_nl_cp << 6) | (_nl_c & 0x3F);
+                    _nl_lo = 0x80, _nl_hi = 0xBF;
+                }
+                length = _nl_n;
+                return (int)_nl_cp;
+            }
+
+            // Start of the character, as _nl_get() decodes it, that covers position i of the lexeme (i >= 0, i before
+            // the end of the input). The lexeme starts a character, so the search never looks before it. "\r\n" is not
+            // considered here.
+            int _nl_characterStart(int i) const
+            {
+                if constexpr (sizeof(CharT) == 1)
+                {
+                    if (_nl_lexer->_nl_codeUnits || (_nl_unit(i) & 0xC0) != 0x80)
+                        return i;
+                    // a continuation byte: part of the sequence started by the first byte before it that is not one, if
+                    // that sequence is valid and reaches i; else a character of its own
+                    for (int _nl_j = i - 1; _nl_j >= 0 && _nl_j >= i - 3; _nl_j--)
+                        if ((_nl_unit(_nl_j) & 0xC0) != 0x80)
+                        {
+                            int _nl_length;
+                            _nl_decodeUtf8(_nl_j, _nl_length);
+                            return _nl_j + _nl_length > i ? _nl_j : i;
+                        }
+                    return i;
+                }
+                else if constexpr (sizeof(CharT) == 2)
+                {
+                    unsigned _nl_u = _nl_unit(i);
+                    if (!_nl_lexer->_nl_codeUnits && _nl_u >= 0xDC00 && _nl_u <= 0xDFFF && i > 0)
+                    {
+                        unsigned _nl_high = _nl_unit(i - 1);
+                        if (_nl_high >= 0xD800 && _nl_high <= 0xDBFF)
+                            return i - 1;
+                    }
+                    return i;
+                }
+                else
+                    return i;
             }
 
             // True at the beginning of the input or just after a '\n': a rule ^r can start here.
@@ -99,9 +237,10 @@ namespace NanoLexer
             // Only in a main-context action (rules, default action, unknown action), not in the eof action nor in a
             // pushed-context action. Text given back that was read by a pushed context keeps the effects of its actions.
             // - n > getMatchLength() gives nothing back (and fails an assert);
-            // - with the option crlfAsNewline, a cut inside "\r\n" is moved before the '\r': "\r\n" is given back whole;
-            // - a lexeme of length 0 (n == 0, or "\r\n" with less(1)) fails an assert, and lex() then loops forever,
-            //   matching the same text with the same rule.
+            // - a cut inside a character is moved to its start: the character is given back whole. This is a UTF-8
+            //   sequence, a UTF-16 surrogate pair, or "\r\n" with the option crlfAsNewline;
+            // - a lexeme of length 0 (n == 0, or a first character of several positions cut) fails an assert, and lex()
+            //   then loops forever, matching the same text with the same rule.
             // The asserts change nothing: the behavior is the same with and without NDEBUG.
             void less(unsigned int n)
             {
@@ -109,16 +248,20 @@ namespace NanoLexer
                 assert(n <= (unsigned int)_nl_nbRead);
                 if (n > (unsigned int)_nl_nbRead)
                     n = (unsigned int)_nl_nbRead;
-                if (_nl_lexer->_nl_crlfAsNewline && n > 0 && n < (unsigned int)_nl_nbRead
-                    && _nl_lexer->_nl_start[n - 1] == CharT('\r') && _nl_lexer->_nl_start[n] == CharT('\n'))
-                    n--;
+                if (n > 0 && n < (unsigned int)_nl_nbRead)
+                {
+                    if (_nl_lexer->_nl_crlfAsNewline && _nl_lexer->_nl_start[n - 1] == CharT('\r') && _nl_lexer->_nl_start[n] == CharT('\n'))
+                        n--;
+                    else
+                        n = (unsigned int)_nl_characterStart((int)n);
+                }
                 assert(n > 0);
                 _nl_nbRead = (int)n;
             }
 
             // Reads the next character, which becomes part of the lexeme (getMatchString() and getMatchLength() include
-            // it), or returns Traits::eof() at the end of the input, without moving. With the option crlfAsNewline,
-            // "\r\n" is one character '\n' covering two positions.
+            // it), or returns eof at the end of the input, without moving. A character may cover several positions: a
+            // UTF-8 sequence, a UTF-16 surrogate pair, or "\r\n", read as '\n' with the option crlfAsNewline.
             // Only in a main-context action, as less(): the generated code of a pushed context may already have read
             // the character after its match.
             int get()
@@ -127,10 +270,11 @@ namespace NanoLexer
                 return _nl_get();
             }
 
-            // Gives back the last character read, a whole "\r\n" with the option crlfAsNewline: unget() counts
-            // characters, where less(n) counts positions. Only in a main-context action, as less().
+            // Gives back the last character read, whatever its number of positions (a whole UTF-8 sequence, surrogate
+            // pair, or "\r\n" with the option crlfAsNewline): unget() counts characters, where less(n) counts positions.
+            // Only in a main-context action, as less().
             // - never before the beginning of the lexeme (an assert checks it);
-            // - not after a get() that returned Traits::eof(): get() did not move, unget() would give back a real
+            // - not after a get() that returned eof: get() did not move, unget() would give back a real
             //   character (not detected);
             // - a lexeme left empty makes lex() loop forever (an assert in lex() reports it);
             // - the effects of the actions are not undone.
@@ -181,10 +325,11 @@ $(LexerContextsMethods)
         };
 
     public:
-        // crlfAsNewline: "\r\n" is read as a single '\n' by all the rules. The match string and length keep the '\r'.
-        // Beware: the pattern "\r\n" then never matches the text "\r\n"; write '\n' instead.
-        $(LexerName)Lexer(const _nl_String& in, bool crlfAsNewline = false)
-            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_crlfAsNewline{ crlfAsNewline }, current{ this }, _nl_saved{ this }
+        // See Options. Two constructors rather than a default argument: a default member initializer of Options cannot
+        // be used by a default argument inside the class that declares it.
+        $(LexerName)Lexer(const _nl_String& in) : $(LexerName)Lexer(in, Options{}) {}
+        $(LexerName)Lexer(const _nl_String& in, Options options)
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_crlfAsNewline{ options.crlfAsNewline }, _nl_codeUnits{ options.codeUnits }, current{ this }, _nl_saved{ this }
 		{
             _nl_accepted = Lexeme::unknown_;
             current._nl_onCreate();
@@ -264,6 +409,7 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const bool      _nl_crlfAsNewline;
+        const bool      _nl_codeUnits;
         bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get(), unget() and accept() are allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
