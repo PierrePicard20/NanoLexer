@@ -30,9 +30,9 @@ namespace
     }
 
     template <typename Lexer>
-    Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
+    Lexemes<Lexer> lexAll(const std::string& text, bool crlf = false)
     {
-        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Lexer lexer(text, {.lineEnds = crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None});
         return lexAll(lexer);
     }
 
@@ -64,7 +64,7 @@ TEST(LessTest, AfterATrailingContext) {
     ASSERT_EQ((Lexemes<Less>{ {L::tag_, "#"}, {L::word_, "ab"}, {L::semicolon_, ";"} }), lexAll<Less>("#ab;"));
 }
 
-// [a-z\r]+\n gives back its line end: a whole "\r\n" with the option crlfAsNewline.
+// [a-z\r]+\n gives back its line end: a whole "\r\n" with the option lineEnds = CrLf.
 TEST(LessTest, GivesBackAWholeCrlf) {
     ASSERT_EQ((Lexemes<Less>{ {L::line_, "abc"}, {L::new_line_, "\r\n"} }), lexAll<Less>("abc\r\n", true));
     ASSERT_EQ((Lexemes<Less>{ {L::line_, "\r"}, {L::new_line_, "\r\n"} }), lexAll<Less>("\r\r\n", true));
@@ -115,10 +115,10 @@ TEST(LessTest, ZeroLengthFailsAnAssert) {
 }
 
 TEST(LessTest, CrlfRoundedToZeroLengthFailsAnAssert) {
-    auto lexCutLineEnd = [](bool crlfAsNewline)
+    auto lexCutLineEnd = [](bool crlf)
         {
             std::string text = "\r\n";
-            Less lexer(text, {.crlfAsNewline = crlfAsNewline});
+            Less lexer(text, {.lineEnds = crlf ? Less::LineEnds::CrLf : Less::LineEnds::None});
             lexer.cutLineEnds(1);
             return lexAll(lexer);
         };

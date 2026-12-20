@@ -191,33 +191,56 @@ int main()
 }
 ```
 
-### Windows line ends
+### Line ends
 
-By default, `\r\n` is read as two characters. `.` matches any character except `\n`, so it also matches the `\r` of a Windows line end: `.+` on `abc\r\n` gives `abc\r`. Set the option `crlfAsNewline` of the constructor to read `\r\n` as a single `\n`:
+By default, only `\n` is a line end. `.` matches any character except `\n`, so it also matches the `\r` of a Windows line end: `.+` on `abc\r\n` gives `abc\r`. Set the option `lineEnds` of the constructor to choose other line ends, each read as a single `\n`:
 
 ```cpp
-ArithmeticLexer lexer(input, {.crlfAsNewline = true});
+ArithmeticLexer lexer(input, {.lineEnds = ArithmeticLexer::LineEnds::Ascii});
 ```
 
 The second argument of the constructor is a struct `Options` of the lexer class, written with designated initializers; its other field is `codeUnits` (see [Unicode](#unicode)).
 
-The choice is made for each lexer object; the lexer does not have to be generated again. With the option on:
+`lineEnds` is a mask of type `LineEnds`, a member of the lexer class. Its bits are independent, and combine with `|`:
 
-- `.`, `[^\n]` and `\n` agree on what a line end is: on `abc\r\n`, `.+` gives `abc`, then `\n` matches `\r\n`.
-- The input is not modified: `getMatchString()` still contains the `\r`, and `getMatchLength()` counts it.
-- A `\r` that is not followed by `\n` is still an ordinary character.
+| Bit | Line end |
+|-----|----------|
+| `CrLf` | `\r\n`, one character covering two positions |
+| `Cr` | a `\r` **not followed by** `\n` |
+| `Nel` | NEL, U+0085 |
+| `LsPs` | LS and PS, U+2028 and U+2029 |
+| `VtFf` | VT and FF, U+000B and U+000C |
 
-> **Warning: with the option on, the pattern `\r\n` never matches the text `\r\n`.** The rules see a single `\n` there, never the `\r`. This holds for any rule that requires `\r` just before `\n`, in every context: it is silently dead, with no error or warning, and the line end goes to another rule or becomes unknown text. The match string is misleading here: `getMatchString()` does return `\r\n`, but it is the pattern `\n` that matched it.
+Ready-made combinations:
+
+| Value | Bits | For |
+|-------|------|-----|
+| `None` (default) | none: `\n` only | |
+| `Ascii` | `CrLf \| Cr` | Python, C, Rust |
+| `EcmaScript` | `CrLf \| Cr \| LsPs` | JavaScript |
+| `CSharp` | `CrLf \| Cr \| Nel \| LsPs` | C# |
+| `Uts18` | all | Unicode Technical Standard #18, RL1.6 |
+
+The choice is made for each lexer object; the lexer does not have to be generated again. With a bit on:
+
+- `.`, `[^\n]`, `\n`, `^` and `$` agree on what a line end is: on `abc\r\n` with `CrLf`, `.+` gives `abc`, then `\n` matches `\r\n`; a JavaScript comment `"//".*` stops before a U+2028 with `EcmaScript`.
+- The input is not modified: `getMatchString()` still contains the original characters (`\r`, U+2028, ...), and `getMatchLength()` counts their positions.
+- With `Cr` but not `CrLf`, the `\r` of `\r\n` is an ordinary character: `.+` on `a\r\nb` gives `a\r`. Use `Ascii` rather than `Cr` alone.
+- NEL, LS and PS are code points above U+00FF: they are found in a decoded input (in UTF-8, NEL is the two bytes `C2 85`, LS and PS three bytes) or in a `std::u32string`. The mask applies to the character as the lexer reads it: with the option `codeUnits` on a `std::string`, the byte `0x85` alone is NEL.
+
+> **Warning: with a bit on, a rule naming that character never matches it.** The rules see a single `\n` there, never the original character. With `CrLf`, the pattern `\r\n` never matches the text `\r\n`; with `Cr`, a `\r` not followed by `\n` never matches `\r`; with `LsPs`, `\u{2028}` never matches; with `VtFf`, a blank `[ \t\f\v]` never matches a form feed, which goes to the rule of `\n`. This holds in every context: such a rule is silently dead, with no error or warning, and the character goes to another rule or becomes unknown text. The match string is misleading here: `getMatchString()` does return `\r\n`, but it is the pattern `\n` that matched it.
 >
-> | Pattern      | Matches `\r\n`, option off | Matches `\r\n`, option on |
+> | Pattern      | Matches `\r\n`, `CrLf` off | Matches `\r\n`, `CrLf` on |
 > |--------------|-----|-----|
 > | `\r\n`       | yes | **never** |
 > | `\n`         | no (only the `\n`) | yes |
 > | `\n\|(\r\n)` | yes | yes, through `\n` |
 >
-> Before turning the option on, look for `\r` in the rules of the lexer. Write line ends as `\n`, or as `\n|(\r\n)` if the lexer must work with and without the option.
+> Before turning a bit on, look for its characters in the rules of the lexer (`\r`, `\u{85}`, `\u{2028}`, `\u{2029}`, `\v`, `\f`, and classes containing them). Write line ends as `\n`, or as `\n|(\r\n)` if the lexer must work with and without the option.
 >
-> (The only text the pattern `\r\n` still matches is `\r\r\n`: a lone `\r`, then a line end.)
+> (With `CrLf` but not `Cr`, the only text the pattern `\r\n` still matches is `\r\r\n`: a lone `\r`, then a line end.)
+
+> **Warning: `Nel` with `codeUnits` on a `std::string` holding Windows-1252.** The option `codeUnits` reads each byte as the Latin-1 character of the same value, so the byte `0x85` is NEL. In Windows-1252, this byte is the ellipsis `…`: with `Nel` on, every ellipsis is a line end.
 
 ### Giving the end of a lexeme back: `less`
 
@@ -234,8 +257,8 @@ On `1..2`, the rule `bound` matches `1..` and keeps `1`: the lexemes are `bound 
 
 - `n` is unsigned and counts positions of the input, as `getMatchLength()` does.
 - `n` greater than `getMatchLength()` gives nothing back (and fails an `assert` in Debug).
-- A character is never cut: if `n` falls inside a character of several positions, the whole character is given back. Such a character is a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a `\r\n` with the option `crlfAsNewline`. On `abc\r\n`, the rule `[a-z\r]+\n` with `less(getMatchLength() - 1)` keeps `abc` with the option, `abc\r` without it.
-- **A lexeme of length 0 makes `lex()` loop forever**: the same rule matches the same text again, since an action cannot change which rules apply. This happens with `less(0)`, and also when `n` falls inside the first character: `less(1)` on a lexeme `\r\n` when the option is on, or on a lexeme `é` in UTF-8. An `assert` reports it in Debug; the behavior is the same without it.
+- A character is never cut: if `n` falls inside a character of several positions, the whole character is given back. Such a character is a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a `\r\n` with the line end `CrLf` (see [Line ends](#line-ends)): a line end of several positions is given back whole. On `abc\r\n`, the rule `[a-z\r]+\n` with `less(getMatchLength() - 1)` keeps `abc` with `CrLf`, `abc\r` without it.
+- **A lexeme of length 0 makes `lex()` loop forever**: the same rule matches the same text again, since an action cannot change which rules apply. This happens with `less(0)`, and also when `n` falls inside the first character: `less(1)` on a lexeme `\r\n` with `CrLf`, or on a lexeme `é` in UTF-8. An `assert` reports it in Debug; the behavior is the same without it.
 - `less` may be called in the actions of the main-context rules (pushing rules included), in the default action and in the unknown action. Not in the end-of-input action (the lexeme has length 0), not in an action of a pushed context, and not from outside the lexer: an `assert` checks it in Debug.
 - In the action of a pushing rule, the text given back may include text read by the pushed context: the effects of that context's actions are kept, they are not undone.
 - In the action of a rule `r/s`, the lexeme is already `r` alone: `less` shortens `r`.
@@ -273,7 +296,7 @@ R\"[a-z]*\(     {
 
 On `R"x(a)y")x" b`, the lexemes are `R"x(a)y")x"` (the `)y"` inside closes a raw string of delimiter `y`, not this one), then `b`. On `R"x(ab cd`, they are `R"x(` (unterminated), `ab`, `cd`. `less(openLength)` would give back the same text as the `unget()` loop.
 
-- `get()` reads one character, which may cover several positions: a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a `\r\n`, read as `\n` with the option `crlfAsNewline`. `unget()` gives the whole character back: `unget()` counts characters, where `less(n)` counts positions.
+- `get()` reads one character, which may cover several positions: a UTF-8 sequence or a UTF-16 surrogate pair (see [Unicode](#unicode)), or a line end of several positions, read as `\n` (see [Line ends](#line-ends)). `unget()` gives the whole character back: `unget()` counts characters, where `less(n)` counts positions.
 - `get` and `unget` have the scope of `less`: the actions of the main-context rules (pushing rules included: their action runs after the pushed context has returned), the default action and the unknown action. Not the end-of-input action, not an action of a pushed context (the generated code there may already have read the character after the match: a `get()` would desynchronize the scan), and not from outside the lexer: an `assert` checks it in Debug.
 - `unget()` never steps back before the beginning of the lexeme: an `assert` checks it in Debug.
 - **Do not call `unget()` after a `get()` that returned `eof`**: `get()` did not move, so `unget()` would give back a real character of the lexeme. This misuse is not detected. Test the value returned by `get()` before giving it back.
@@ -503,7 +526,7 @@ lexGen.addExpression("\\.\\.",           "dots");
 - `/` applies to the whole rule: `a|b/c|d` is `(a|b)/(c|d)`. It can appear only once in a rule, and neither inside parentheses nor in a macro.
 - The longest match and the priority between rules use the length of `r` and `s` together: above, `bound` wins over `number` on `1..`, as it reads three characters and not two.
 - `r` or `s` must have a fixed length, the same for all the texts it matches: `a+/bc` and `ab/c+` are valid, `a+/b+` is an error. `*`, `+`, `?`, `{n,}` and `{n,m}` do not have a fixed length, nor does an alternative between texts of different lengths. `r` must not match the empty text (`a*/b` is an error).
-- With the [option](#windows-line-ends) that reads `\r\n` as `\n`, `[a-z]+/\n` gives back the whole `\r\n`.
+- With the [line ends](#line-ends) chosen by the option `lineEnds`, `[a-z]+/\n` gives back the whole line end: `\r\n` with `CrLf`, the three bytes of LS in UTF-8 with `LsPs`.
 - In a pushed context, there is no way back to a shorter match once `s` has started: if `s` fails after its first character, the whole context fails, and its pushing rule with it. With the rules above in a pushed context, `1.x` is fine (`number` matches `1.`), but with only `bound`, `integer` and a rule for `.`, it makes the context fail, where the main context would go back to `1`. A rule whose `s` is a single character does not have this problem.
 
 To match the character `/` itself, write `\/`, `"/"` or `[/]`, or use `addVerbatimExpression()`.
@@ -523,7 +546,7 @@ lexGen.addExpression("[ \\n]",       "blank");
 
 - `$` applies to the whole rule: `a|b$` is `(a|b)$`. It cannot be used with a trailing context (`a/b$` is an error) nor end a macro, and `r` must not match the empty text (`$` alone and `a*$` are errors).
 - In the longest match, the line end counts as one character, and so does the end of the input: above, `last_word` wins over `word` in both cases, whatever the order of the rules.
-- `$` does not know `\r\n` by itself: `[a-z]+$` matches before `\r\n` only with the [option](#windows-line-ends) that reads it as `\n`.
+- `$` knows only `\n` by itself: `[a-z]+$` matches before `\r\n`, a lone `\r`, NEL, LS, PS, VT or FF only with the [option](#line-ends) `lineEnds` that reads it as `\n`.
 - In a pushed context, a pop rule `r$` also succeeds at the end of the input, where the context fails otherwise. A pushing rule `r$` fails there, as the pushed context has nothing to read.
 - Everywhere else, `$` is an ordinary character: `a$|b`, `(a$)`, `a$/b`.
 
@@ -547,7 +570,7 @@ lexGen.addExpression("[ \\n]",       "blank");
 - At the beginning of a line, the rules with and without `^` compete as usual: the longest match, then the first rule.
 - Only the character before the match counts, whatever was done with it: part of another lexeme, unknown text, or read in another context.
 - In a pushed context, the match is the one of the rule, not the whole lexeme: a rule `^\*` finds the `*` at the beginning of the lines of a multi-line comment. Just after the text that opened the context, it matches only if this text ends with `\n`.
-- A line also begins after `\r\n`, with or without the [option](#windows-line-ends) that reads it as `\n`. A `\r` alone is never a line end.
+- A line also begins after `\r\n` (it ends with `\n`), and after any other line end chosen by the [option](#line-ends) `lineEnds`. Without the bit `Cr`, a `\r` alone is not a line end.
 - Anywhere else in a rule (`a|^b`, `(^a)`), and in a macro, an unescaped `^` outside brackets is an error, as is `^` alone.
 
 To match the character `^` itself, write `\^` or `"^"`, or use `addVerbatimExpression()`.

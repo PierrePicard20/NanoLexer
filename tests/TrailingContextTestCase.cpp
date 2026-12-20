@@ -30,9 +30,9 @@ namespace
     }
 
     template <typename Lexer>
-    Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
+    Lexemes<Lexer> lexAll(const std::string& text, bool crlf = false)
     {
-        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Lexer lexer(text, {.lineEnds = crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None});
         return lexAll(lexer);
     }
 
@@ -155,7 +155,7 @@ TEST(TrailingContextTest, FailedPushWithoutLexeme) {
     checkContexts("<a?", { {C::unknown_, "<a?"} }, "name:<a?|");
 }
 
-// NlTrailingCrlf.nl: with the option crlfAsNewline, a "\r\n" counts one character in the lengths and is given back, or
+// NlTrailingCrlf.nl: with the option lineEnds = CrLf, a "\r\n" counts one character in the lengths and is given back, or
 // kept, as a whole.
 TEST(TrailingContextTest, CrlfIsGivenBackAsAWhole) {
     using Lexer = NlTrailingCrlfLexer<std::string>;
@@ -168,11 +168,21 @@ TEST(TrailingContextTest, CrlfIsGivenBackAsAWhole) {
     ASSERT_EQ((Lexemes<Lexer>{ {L::word_, "ab"}, {L::unknown_, "\r"}, {L::underlined_, "\n"}, {L::dashes_, "-"} }), lexAll<Lexer>("ab\r\n-", false));
 }
 
+// Any line end of the option lineEnds is given back whole: LS (3 bytes in UTF-8), a lone '\r'.
+TEST(TrailingContextTest, LineEndsOfTheMaskAreGivenBackWhole) {
+    using Lexer = NlTrailingCrlfLexer<std::string>;
+    using L = Lexer::Lexeme;
+    const std::string text = "ab\xE2\x80\xA8" "12\r\xE2\x80\xA9" "cd\r--";
+    Lexer lexer(text, {.lineEnds = Lexer::LineEnds::Uts18});
+    ASSERT_EQ((Lexemes<Lexer>{ {L::last_word_, "ab"}, {L::new_line_, "\xE2\x80\xA8"}, {L::last_number_, "12"}, {L::new_line_, "\r"}, {L::new_line_, "\xE2\x80\xA9"},
+                               {L::last_word_, "cd"}, {L::underlined_, "\r"}, {L::dashes_, "--"} }), lexAll(lexer));
+}
+
 TEST(TrailingContextTest, CrlfIsGivenBackAsAWholeInPushedContext) {
     using Lexer = NlTrailingCrlfLexer<std::string>;
     using L = Lexer::Lexeme;
     const std::string text = "{ab\r\n\r\nx\r\n}\r\n";
-    Lexer lexer(text, {.crlfAsNewline = true});
+    Lexer lexer(text, {.lineEnds = Lexer::LineEnds::CrLf});
     ASSERT_EQ((Lexemes<Lexer>{ {L::block_, "{ab\r\n\r\nx\r\n}"}, {L::new_line_, "\r\n"} }), lexAll(lexer));
     ASSERT_EQ(3 + 8, lexer.getWords());     // "{ab" and "{ab\r\n\r\nx"
     ASSERT_EQ(102, lexer.getLines());       // the first and the third alone, the second followed by "x", itself read again

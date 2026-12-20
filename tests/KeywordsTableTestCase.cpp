@@ -295,10 +295,17 @@ namespace
         return lexemes;
     }
 
+    // Options with the line end CrLf or none.
+    template <typename Lexer>
+    typename Lexer::Options crlfOptions(bool crlf, bool codeUnits)
+    {
+        return { crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None, codeUnits };
+    }
+
     template <typename Lexer, typename TableLexer, typename String>
     void checkSameLexemes(const String& text, typename Lexer::Options options = {})
     {
-        typename TableLexer::Options tableOptions{ options.crlfAsNewline, options.codeUnits };
+        typename TableLexer::Options tableOptions{ typename TableLexer::LineEnds((unsigned)options.lineEnds), options.codeUnits };
         auto expected = lexAll<Lexer>(text, options);
         ASSERT_EQ(expected, lexAll<TableLexer>(text, tableOptions));
     }
@@ -321,7 +328,7 @@ TEST(KeywordsTableTest, MixLexerGivesTheSameLexemes) {
     {
         SCOPED_TRACE(text);
         checkSameLexemes<KwMixLexer<std::string>, KwMixTableLexer<std::string>>(text);
-        checkSameLexemes<KwMixLexer<std::string>, KwMixTableLexer<std::string>>(text, { .crlfAsNewline = true });
+        checkSameLexemes<KwMixLexer<std::string>, KwMixTableLexer<std::string>>(text, { .lineEnds = KwMixLexer<std::string>::LineEnds::CrLf });
         checkSameLexemes<KwMixLexer<std::string>, KwMixTableLexer<std::string>>(text, { .codeUnits = true });
     }
 }
@@ -337,9 +344,9 @@ TEST(KeywordsTableTest, MixLexerGivesTheSameLexemesWithWideCharacters) {
         for (bool crlf : { false, true })
             for (bool codeUnits : { false, true })
             {
-                checkSameLexemes<KwMixLexer<std::u16string>, KwMixTableLexer<std::u16string>>(u16, { crlf, codeUnits });
-                checkSameLexemes<KwMixLexer<std::wstring>, KwMixTableLexer<std::wstring>>(wide, { crlf, codeUnits });
-                checkSameLexemes<KwMixLexer<std::u32string>, KwMixTableLexer<std::u32string>>(u32, { crlf, codeUnits });
+                checkSameLexemes<KwMixLexer<std::u16string>, KwMixTableLexer<std::u16string>>(u16, crlfOptions<KwMixLexer<std::u16string>>(crlf, codeUnits));
+                checkSameLexemes<KwMixLexer<std::wstring>, KwMixTableLexer<std::wstring>>(wide, crlfOptions<KwMixLexer<std::wstring>>(crlf, codeUnits));
+                checkSameLexemes<KwMixLexer<std::u32string>, KwMixTableLexer<std::u32string>>(u32, crlfOptions<KwMixLexer<std::u32string>>(crlf, codeUnits));
             }
     }
 }

@@ -66,9 +66,9 @@ namespace
 
     // The match length after less(cut), once the whole input is read (NlDecode, mode 1).
     template <typename String>
-    int lengthAfterLess(const String& text, unsigned int cut)
+    int lengthAfterLess(const String& text, unsigned int cut, typename NlDecodeLexer<String>::Options options = {})
     {
-        NlDecodeLexer<String> lexer(text);
+        NlDecodeLexer<String> lexer(text, options);
         lexer.lessAfterReading(cut);
         lexer.lex();
         return lexer.getMatchLength();
@@ -288,10 +288,45 @@ TEST(InputDecodingTest, LessMovesACutToTheCharacterStart) {
     ASSERT_EQ(3, lengthAfterLess(text16, 3));
 }
 
-// crlfAsNewline composes with decoding: "\r\n" is one '\n' of two positions.
-TEST(InputDecodingTest, CrlfAsNewlineWithDecoding) {
-    ASSERT_EQ((Reading{ { {0xE9, 2}, {'\n', 4}, {0x4E2D, 7} }, { 4, 2, 0 } }), read(std::string("\xC3\xA9\r\n\xE4\xB8\xAD"), { .crlfAsNewline = true }));
-    ASSERT_EQ((Reading{ { {0xE9, 1}, {'\n', 3}, {0x1F600, 5} }, { 3, 1, 0 } }), read(std::u16string(u"\u00E9\r\n\U0001F600"), { .crlfAsNewline = true }));
+// The line end CrLf composes with decoding: "\r\n" is one '\n' of two positions.
+TEST(InputDecodingTest, CrLfLineEndWithDecoding) {
+    ASSERT_EQ((Reading{ { {0xE9, 2}, {'\n', 4}, {0x4E2D, 7} }, { 4, 2, 0 } }), read(std::string("\xC3\xA9\r\n\xE4\xB8\xAD"), { .lineEnds = NlDecodeLexer<std::string>::LineEnds::CrLf }));
+    ASSERT_EQ((Reading{ { {0xE9, 1}, {'\n', 3}, {0x1F600, 5} }, { 3, 1, 0 } }), read(std::u16string(u"\u00E9\r\n\U0001F600"), { .lineEnds = NlDecodeLexer<std::u16string>::LineEnds::CrLf }));
+}
+
+// get() reads each line end of the option lineEnds as one '\n', and unget() gives back all its positions.
+TEST(InputDecodingTest, LineEndsAreReadWhole) {
+    using E8 = NlDecodeLexer<std::string>::LineEnds;
+    ASSERT_EQ(expectedReading({ {'a', 1}, {'\n', 2}, {'b', 3}, {'\n', 5}, {'c', 6}, {'\n', 9}, {'\n', 10}, {'\n', 12} }),
+              read(std::string("a\rb\xC2\x85" "c\xE2\x80\xA8\v\r\n"), { .lineEnds = E8::Uts18 }));
+    ASSERT_EQ(expectedReading({ {'\n', 3}, {'\n', 4} }), read(std::string("\xE2\x80\xA9\f"), { .lineEnds = E8::LsPs | E8::VtFf }));
+    // Cr without CrLf: the '\r' of "\r\n" is ordinary
+    ASSERT_EQ(expectedReading({ {'\r', 1}, {'\n', 2}, {'\n', 3} }), read(std::string("\r\n\r"), { .lineEnds = E8::Cr }));
+    // bits off: the characters as they are
+    ASSERT_EQ(expectedReading({ {0x85, 2}, {0x2029, 5}, {'\f', 6}, {'\r', 7} }), read(std::string("\xC2\x85\xE2\x80\xA9\f\r"), { .lineEnds = E8::CrLf }));
+    // codeUnits: the byte 0x85 is NEL
+    ASSERT_EQ(expectedReading({ {'a', 1}, {'\n', 2} }), read(std::string("a\x85"), { .lineEnds = E8::Nel, .codeUnits = true }));
+    using E16 = NlDecodeLexer<std::u16string>::LineEnds;
+    ASSERT_EQ(expectedReading({ {'a', 1}, {'\n', 2}, {'\n', 3}, {'\n', 4}, {0x1F600, 6}, {'\n', 8} }),
+              read(std::u16string(u"a\r\u0085\u2029\U0001F600\r\n"), { .lineEnds = E16::Uts18 }));
+    using E32 = NlDecodeLexer<std::u32string>::LineEnds;
+    ASSERT_EQ(expectedReading({ {'\n', 1}, {0x2028, 2}, {'\n', 3} }), read(std::u32string(U"\u0085\u2028\f"), { .lineEnds = E32::Nel | E32::VtFf }));
+}
+
+// less(n) gives back a whole line end; the cut between '\r' and '\n' moves only when "\r\n" is one line end.
+TEST(InputDecodingTest, LessKeepsLineEndsWhole) {
+    using E8 = NlDecodeLexer<std::string>::LineEnds;
+    const std::string text = "a\r\nb\xC2\x85" "c\xE2\x80\xA8";     // a: 0, \r\n: 1-2, b: 3, NEL: 4-5, c: 6, LS: 7-9
+    ASSERT_EQ(1, lengthAfterLess(text, 2, { .lineEnds = E8::Uts18 }));
+    ASSERT_EQ(2, lengthAfterLess(text, 2, { .lineEnds = E8::Cr }));
+    ASSERT_EQ(1, lengthAfterLess(text, 2, { .lineEnds = E8::CrLf }));
+    ASSERT_EQ(4, lengthAfterLess(text, 5, { .lineEnds = E8::Uts18 }));
+    ASSERT_EQ(7, lengthAfterLess(text, 8, { .lineEnds = E8::Uts18 }));
+    ASSERT_EQ(7, lengthAfterLess(text, 9, { .lineEnds = E8::Uts18 }));
+    ASSERT_EQ(1, lengthAfterLess(std::string("a\xE2\x80\xA9"), 3, { .lineEnds = E8::LsPs }));
+    std::u16string text16 = u"a\r\n\u2028";
+    ASSERT_EQ(1, lengthAfterLess(text16, 2, { .lineEnds = NlDecodeLexer<std::u16string>::LineEnds::Uts18 }));
+    ASSERT_EQ(3, lengthAfterLess(text16, 3, { .lineEnds = NlDecodeLexer<std::u16string>::LineEnds::Uts18 }));
 }
 
 // A BOM is an ordinary character.

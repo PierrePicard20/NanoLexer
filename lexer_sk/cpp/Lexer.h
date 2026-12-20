@@ -49,12 +49,35 @@ namespace NanoLexer
         static constexpr int _nl_eofValue = eof;
     public:
 
-        // Options of the constructor, written with designated initializers: XLexer lexer(text, {.crlfAsNewline = true});
+        // Line ends read as a single '\n' by all the rules, in addition to '\n' itself: a mask of independent bits.
+        enum class LineEnds : unsigned
+        {
+            None = 0,
+            CrLf = 1,           // "\r\n"
+            Cr = 2,             // a '\r' not followed by '\n'
+            Nel = 4,            // U+0085
+            LsPs = 8,           // U+2028, U+2029
+            VtFf = 16,          // U+000B, U+000C
+            Ascii = CrLf | Cr,                  // Python, C, Rust
+            EcmaScript = Ascii | LsPs,
+            CSharp = EcmaScript | Nel,
+            Uts18 = CrLf | Cr | Nel | LsPs | VtFf,   // Unicode Technical Standard #18, RL1.6
+        };
+        friend constexpr LineEnds operator|(LineEnds a, LineEnds b) { return LineEnds((unsigned)a | (unsigned)b); }
+        friend constexpr LineEnds operator&(LineEnds a, LineEnds b) { return LineEnds((unsigned)a & (unsigned)b); }
+
+        // Options of the constructor, written with designated initializers:
+        // XLexer lexer(text, {.lineEnds = XLexer::LineEnds::Ascii});
         struct Options
         {
-            // "\r\n" is read as a single '\n' by all the rules. The match string and length keep the '\r'.
-            // Beware: the pattern "\r\n" then never matches the text "\r\n"; write '\n' instead.
-            bool crlfAsNewline = false;
+            // The line ends read as a single '\n' by all the rules: '.', [^\n], \n, ^ and $ agree. The match string and
+            // length keep the original characters.
+            // Beware: a rule naming such a character then never matches it. With CrLf, the pattern "\r\n" never matches
+            // the text "\r\n" (write '\n' instead); with Cr, a pattern '\r' never matches a '\r' not followed by '\n';
+            // with LsPs, \u{2028} never matches; with VtFf, a class [ \t\f] never matches a form feed.
+            // The mask applies to the character as read: with the option codeUnits on a 1-byte CharT, the byte 0x85 is
+            // NEL, also when the string holds Windows-1252, where it is the ellipsis.
+            LineEnds lineEnds = LineEnds::None;
             // Every code unit of the input is one character, not decoded: for a std::string holding Latin-1, or UCS-2.
             // Without it, a 1-byte CharT is read as UTF-8 and a 2-byte CharT as UTF-16; a 4-byte CharT is never decoded.
             bool codeUnits = false;
@@ -86,8 +109,19 @@ namespace NanoLexer
             // - unless the option codeUnits is set, a 1-byte CharT is decoded as UTF-8 and a 2-byte CharT as UTF-16 (a
             //   4-byte CharT is read as is). Invalid input is still read: a lone surrogate is its own value, and each byte
             //   that does not belong to a valid UTF-8 sequence is one character U+DC00 + byte (U+DC80-U+DCFF);
-            // - with the option crlfAsNewline, "\r\n" is one character '\n' covering two positions.
+            // - a line end chosen by the option lineEnds is read as '\n'; "\r\n" (CrLf) is one character covering two
+            //   positions.
             int _nl_get()
+            {
+                int _nl_c = _nl_read();
+                if (_nl_lexer->_nl_lineEnds != LineEnds::None && _nl_lexer->_nl_isOneCharacterLineEnd(_nl_c))
+                    return '\n';
+                return _nl_c;
+            }
+
+            // _nl_get() without the line ends of one character (NEL, LS, PS, VT, FF): reads a '\r' or "\r\n" line end,
+            // which depends on the next position, as '\n'.
+            int _nl_read()
             {
                 if (_nl_lexer->_nl_start + _nl_nbRead == _nl_lexer->_nl_end)
                     return _nl_eofValue;
@@ -119,9 +153,16 @@ namespace NanoLexer
                     }
                 }
                 _nl_nbRead++;
-                if (_nl_c == CharT('\r') && _nl_lexer->_nl_crlfAsNewline && _nl_lexer->_nl_start + _nl_nbRead != _nl_lexer->_nl_end
-                    && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n'))
-                    _nl_nbRead++;
+                if (_nl_c == CharT('\r') && _nl_lexer->_nl_lineEnds != LineEnds::None)
+                {
+                    if (_nl_lexer->_nl_start + _nl_nbRead != _nl_lexer->_nl_end && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n'))
+                    {
+                        if (_nl_lexer->_nl_hasLineEnd(LineEnds::CrLf))
+                            _nl_nbRead++;
+                    }
+                    else if (_nl_lexer->_nl_hasLineEnd(LineEnds::Cr))
+                        return '\n';
+                }
                 return (int)_nl_unit(_nl_nbRead - 1);
             }
 
@@ -130,7 +171,7 @@ namespace NanoLexer
             void _nl_unget()
             {
                 _nl_nbRead--;
-                if (_nl_lexer->_nl_crlfAsNewline && _nl_nbRead > 0 && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n')
+                if (_nl_lexer->_nl_hasLineEnd(LineEnds::CrLf) && _nl_nbRead > 0 && _nl_lexer->_nl_start[_nl_nbRead] == CharT('\n')
                     && _nl_lexer->_nl_start[_nl_nbRead - 1] == CharT('\r'))
                     _nl_nbRead--;
                 else
@@ -138,15 +179,7 @@ namespace NanoLexer
             }
 
             // Value of the code unit at position i of the lexeme, without sign extension.
-            unsigned _nl_unit(int i) const
-            {
-                if constexpr (sizeof(CharT) == 1)
-                    return (unsigned char)_nl_lexer->_nl_start[i];
-                else if constexpr (sizeof(CharT) == 2)
-                    return (unsigned short)_nl_lexer->_nl_start[i];
-                else
-                    return (unsigned)_nl_lexer->_nl_start[i];
-            }
+            unsigned _nl_unit(int i) const { return _nl_unitValue(_nl_lexer->_nl_start[i]); }
 
             // Decodes the UTF-8 sequence starting at position i of the lexeme (its first byte is at least 0x80). Returns
             // its code point and sets 'length' to its number of bytes, or sets 'length' to 0 when the bytes at i do not
@@ -221,12 +254,9 @@ namespace NanoLexer
                     return i;
             }
 
-            // True at the beginning of the input or just after a '\n': a rule ^r can start here.
-            bool _nl_atLineStart() const
-            {
-                auto _nl_pos = _nl_lexer->_nl_start + _nl_nbRead;
-                return _nl_pos == _nl_lexer->_nl_begin || *(_nl_pos - 1) == CharT('\n');
-            }
+            // True at the beginning of the input or just after a line end ('\n', or one chosen by the option lineEnds):
+            // a rule ^r can start here.
+            bool _nl_atLineStart() const { return _nl_lexer->_nl_afterLineEnd(_nl_lexer->_nl_start + _nl_nbRead); }
 
             inline std::basic_string_view<CharT, Traits> getMatchString() const { return _nl_lexer->getMatchString(); }
             inline int getMatchLength() const { return _nl_lexer->getMatchLength(); }
@@ -238,7 +268,7 @@ namespace NanoLexer
             // pushed-context action. Text given back that was read by a pushed context keeps the effects of its actions.
             // - n > getMatchLength() gives nothing back (and fails an assert);
             // - a cut inside a character is moved to its start: the character is given back whole. This is a UTF-8
-            //   sequence, a UTF-16 surrogate pair, or "\r\n" with the option crlfAsNewline;
+            //   sequence, a UTF-16 surrogate pair, or "\r\n" with the line end CrLf;
             // - a lexeme of length 0 (n == 0, or a first character of several positions cut) fails an assert, and lex()
             //   then loops forever, matching the same text with the same rule.
             // The asserts change nothing: the behavior is the same with and without NDEBUG.
@@ -250,7 +280,7 @@ namespace NanoLexer
                     n = (unsigned int)_nl_nbRead;
                 if (n > 0 && n < (unsigned int)_nl_nbRead)
                 {
-                    if (_nl_lexer->_nl_crlfAsNewline && _nl_lexer->_nl_start[n - 1] == CharT('\r') && _nl_lexer->_nl_start[n] == CharT('\n'))
+                    if (_nl_lexer->_nl_hasLineEnd(LineEnds::CrLf) && _nl_lexer->_nl_start[n - 1] == CharT('\r') && _nl_lexer->_nl_start[n] == CharT('\n'))
                         n--;
                     else
                         n = (unsigned int)_nl_characterStart((int)n);
@@ -261,7 +291,8 @@ namespace NanoLexer
 
             // Reads the next character, which becomes part of the lexeme (getMatchString() and getMatchLength() include
             // it), or returns eof at the end of the input, without moving. A character may cover several positions: a
-            // UTF-8 sequence, a UTF-16 surrogate pair, or "\r\n", read as '\n' with the option crlfAsNewline.
+            // UTF-8 sequence, a UTF-16 surrogate pair, or "\r\n" with the line end CrLf. A line end of the option
+            // lineEnds is read as '\n'.
             // Only in a main-context action, as less(): the generated code of a pushed context may already have read
             // the character after its match.
             int get()
@@ -271,7 +302,7 @@ namespace NanoLexer
             }
 
             // Gives back the last character read, whatever its number of positions (a whole UTF-8 sequence, surrogate
-            // pair, or "\r\n" with the option crlfAsNewline): unget() counts characters, where less(n) counts positions.
+            // pair, or a "\r\n" line end): unget() counts characters, where less(n) counts positions.
             // Only in a main-context action, as less().
             // - never before the beginning of the lexeme (an assert checks it);
             // - not after a get() that returned eof: get() did not move, unget() would give back a real
@@ -329,7 +360,7 @@ $(LexerContextsMethods)
         // be used by a default argument inside the class that declares it.
         $(LexerName)Lexer(const _nl_String& in) : $(LexerName)Lexer(in, Options{}) {}
         $(LexerName)Lexer(const _nl_String& in, Options options)
-            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_crlfAsNewline{ options.crlfAsNewline }, _nl_codeUnits{ options.codeUnits }, current{ this }, _nl_saved{ this }
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_lineEnds{ options.lineEnds }, _nl_codeUnits{ options.codeUnits }, current{ this }, _nl_saved{ this }
 		{
             _nl_accepted = Lexeme::unknown_;
             current._nl_onCreate();
@@ -408,12 +439,67 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_start;   // beginning of the current lexeme
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
-        const bool      _nl_crlfAsNewline;
+        const LineEnds  _nl_lineEnds;
         const bool      _nl_codeUnits;
         bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get(), unget() and accept() are allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
         _nl_State       _nl_saved;
+
+        bool _nl_hasLineEnd(LineEnds l) const { return (_nl_lineEnds & l) != LineEnds::None; }
+
+        // Value of a code unit, without sign extension.
+        static unsigned _nl_unitValue(CharT c)
+        {
+            if constexpr (sizeof(CharT) == 1)
+                return (unsigned char)c;
+            else if constexpr (sizeof(CharT) == 2)
+                return (unsigned short)c;
+            else
+                return (unsigned)c;
+        }
+
+        // True when 'pos' is the beginning of the input or follows a line end, as _nl_get() reads them. A "\r" just
+        // before a '\n' at 'pos' is never a line end: with CrLf it is the start of the line end "\r\n", else it is an
+        // ordinary character.
+        bool _nl_afterLineEnd(typename _nl_String::const_iterator pos) const
+        {
+            if (pos == _nl_begin || *(pos - 1) == CharT('\n'))
+                return true;
+            if (_nl_lineEnds == LineEnds::None)
+                return false;
+            unsigned _nl_u = _nl_unitValue(*(pos - 1));
+            if (_nl_u == '\r')
+                return _nl_hasLineEnd(LineEnds::Cr) && (pos == _nl_end || *pos != CharT('\n'));
+            if constexpr (sizeof(CharT) == 1)
+            {
+                if (!_nl_codeUnits && _nl_u >= 0x80)
+                {
+                    // the line ends above U+007F are the valid sequences C2 85 (NEL), E2 80 A8 (LS) and E2 80 A9 (PS)
+                    auto _nl_n = pos - _nl_begin;
+                    if (_nl_u == 0x85)
+                        return _nl_n >= 2 && _nl_unitValue(*(pos - 2)) == 0xC2 && _nl_hasLineEnd(LineEnds::Nel);
+                    if (_nl_u == 0xA8 || _nl_u == 0xA9)
+                        return _nl_n >= 3 && _nl_unitValue(*(pos - 2)) == 0x80 && _nl_unitValue(*(pos - 3)) == 0xE2
+                            && _nl_hasLineEnd(LineEnds::LsPs);
+                    return false;
+                }
+            }
+            // a UTF-16 low surrogate is none of these values: no character ending at 'pos' is cut
+            return _nl_isOneCharacterLineEnd((int)_nl_u);
+        }
+
+        // True when the character c, as read, is a line end of the option lineEnds by itself (not '\r').
+        bool _nl_isOneCharacterLineEnd(int c) const
+        {
+            switch (c)
+            {
+            case 0x85: return _nl_hasLineEnd(LineEnds::Nel);
+            case 0x2028: case 0x2029: return _nl_hasLineEnd(LineEnds::LsPs);
+            case 0x0B: case 0x0C: return _nl_hasLineEnd(LineEnds::VtFf);
+            default: return false;
+            }
+        }
 
         // Called from the main context only.
         void _nl_accept(Lexeme l)

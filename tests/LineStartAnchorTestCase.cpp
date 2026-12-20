@@ -30,9 +30,9 @@ namespace
     }
 
     template <typename Lexer>
-    Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
+    Lexemes<Lexer> lexAll(const std::string& text, bool crlf = false)
     {
-        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Lexer lexer(text, {.lineEnds = crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None});
         return lexAll(lexer);
     }
 
@@ -42,9 +42,9 @@ namespace
     using C = Contexts::Lexeme;
 
     // The lexemes of NlLineStartContexts.nl and the actions run in its pushed contexts.
-    void checkContexts(const std::string& text, const Lexemes<Contexts>& lexemes, const std::string& log, bool crlfAsNewline = false)
+    void checkContexts(const std::string& text, const Lexemes<Contexts>& lexemes, const std::string& log, bool crlf = false)
     {
-        Contexts lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Contexts lexer(text, {.lineEnds = crlf ? Contexts::LineEnds::CrLf : Contexts::LineEnds::None});
         EXPECT_EQ(lexemes, lexAll(lexer)) << text;
         EXPECT_EQ(log, lexer.getLog()) << text;
     }
@@ -69,7 +69,7 @@ TEST(LineStartAnchorTest, AfterALineEndGivenBack) {
     ASSERT_EQ((Lexemes<Main>{ {L::last_, "+a"}, {L::new_line_, "\n"}, {L::directive_, "#b"} }), lexAll<Main>("+a\n#b"));
 }
 
-TEST(LineStartAnchorTest, CrlfAsNewline) {
+TEST(LineStartAnchorTest, CrLfLineEnd) {
     ASSERT_EQ((Lexemes<Main>{ {L::last_, "+a"}, {L::new_line_, "\r\n"}, {L::directive_, "#b"} }), lexAll<Main>("+a\r\n#b", true));
     ASSERT_EQ((Lexemes<Main>{ {L::unknown_, "\r"}, {L::text_, "#b"} }), lexAll<Main>("\r#b", true));   // a lone '\r' is no line end
     checkContexts("/*\r\n*a\r\n.", { {C::comment_, "/*\r\n*a\r\n."} }, "star:/*\r\n*a|dot:/*\r\n*a\r\n.|", true);

@@ -19,9 +19,9 @@ namespace
 
     // Lexes a lexer of %type Token up to its end token; returns each token with its text.
     template <typename Lexer, typename Kind>
-    Tokens<Kind> lexTokens(const std::string& text, bool crlfAsNewline = false)
+    Tokens<Kind> lexTokens(const std::string& text, bool crlf = false)
     {
-        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Lexer lexer(text, {.lineEnds = crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None});
         Tokens<Kind> tokens;
         for (auto token = lexer.lex(); token.kind != Kind::end; token = lexer.lex())
         {
@@ -55,9 +55,9 @@ namespace
     }
 
     using R = NlRawStringKind;
-    Tokens<R> lexRaw(const std::string& text, bool crlfAsNewline = false)
+    Tokens<R> lexRaw(const std::string& text, bool crlf = false)
     {
-        return lexTokens<NlRawStringLexer<std::string>, R>(text, crlfAsNewline);
+        return lexTokens<NlRawStringLexer<std::string>, R>(text, crlf);
     }
 
     using J = NlJsRegexKind;
@@ -81,7 +81,7 @@ TEST(GetUngetTest, UnterminatedRawStringGivesEverythingBack) {
     ASSERT_EQ((Tokens<R>{ {R::unterminated, "R\"x("}, {R::word, "ab"}, {R::word, "cd"} }), lexRaw("R\"x(ab cd"));
 }
 
-// With the option crlfAsNewline, get() reads "\r\n" as one character, and unget() gives it back whole.
+// With the option lineEnds = CrLf, get() reads "\r\n" as one character, and unget() gives it back whole.
 TEST(GetUngetTest, RawStringWithCrlf) {
     ASSERT_EQ((Tokens<R>{ {R::raw, "R\"x(a\r\nb)x\""}, {R::word, "c"} }), lexRaw("R\"x(a\r\nb)x\" c", true));
     ASSERT_EQ((Tokens<R>{ {R::unterminated, "R\"x("}, {R::word, "a"}, {R::word, "b"} }), lexRaw("R\"x(a\r\nb", true));

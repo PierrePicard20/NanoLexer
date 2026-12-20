@@ -22,7 +22,7 @@ set (SRCS
 	GeneratorIsolationTestCase.cpp
 	ArenaLeakTestCase.cpp
 	SetToCppTestCase.cpp
-	CrlfAsNewlineTestCase.cpp
+	LineEndsOptionTestCase.cpp
 	TrailingContextTestCase.cpp
 	LineEndAnchorTestCase.cpp
 	LineStartAnchorTestCase.cpp

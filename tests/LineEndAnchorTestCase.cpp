@@ -27,9 +27,9 @@ namespace
     }
 
     template <typename Lexer>
-    Lexemes<Lexer> lexAll(const std::string& text, bool crlfAsNewline = false)
+    Lexemes<Lexer> lexAll(const std::string& text, bool crlf = false)
     {
-        Lexer lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Lexer lexer(text, {.lineEnds = crlf ? Lexer::LineEnds::CrLf : Lexer::LineEnds::None});
         return lexAll(lexer);
     }
 
@@ -39,9 +39,9 @@ namespace
     using C = Contexts::Lexeme;
 
     // The lexemes of NlLineEndContexts.nl and the actions run in its pushed contexts.
-    void checkContexts(const std::string& text, const Lexemes<Contexts>& lexemes, const std::string& log, bool crlfAsNewline = false)
+    void checkContexts(const std::string& text, const Lexemes<Contexts>& lexemes, const std::string& log, bool crlf = false)
     {
-        Contexts lexer(text, {.crlfAsNewline = crlfAsNewline});
+        Contexts lexer(text, {.lineEnds = crlf ? Contexts::LineEnds::CrLf : Contexts::LineEnds::None});
         EXPECT_EQ(lexemes, lexAll(lexer)) << text;
         EXPECT_EQ(log, lexer.getLog()) << text;
     }
@@ -80,8 +80,8 @@ TEST(LineEndAnchorTest, EndOfInputIsNoCharacter) {
     ASSERT_EQ(L::eof_, lexer.lex());
 }
 
-// '$' knows '\r\n' only through the option crlfAsNewline
-TEST(LineEndAnchorTest, CrlfAsNewline) {
+// '$' knows '\r\n' only through the option lineEnds = CrLf
+TEST(LineEndAnchorTest, CrLfLineEnd) {
     ASSERT_EQ((Lexemes<Main>{ {L::last_word_, "ab"}, {L::new_line_, "\r\n"}, {L::last_word_, "c"} }), lexAll<Main>("ab\r\nc", true));
     ASSERT_EQ((Lexemes<Main>{ {L::word_, "ab"}, {L::other_, "\r"}, {L::new_line_, "\n"}, {L::last_word_, "c"} }), lexAll<Main>("ab\r\nc", false));
 

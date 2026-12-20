@@ -54,4 +54,4 @@ _Avoid_: char (for an element of the input string)
 
 **Position**: one element (code unit) of the input string. The match string and the match length are counted in positions, and so is the argument of `less(n)`; `get()` and `unget()` move by characters.
 
-**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose, with an option of its constructor, other line ends that it reads as a single `\n`, for all the rules (today `\r\n`). Any other character, `\r` alone included, is an ordinary character for `.`, `^` and `$`.
+**Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose, with an option of its constructor, other line ends that it reads as a single `\n`, for all the rules: `\r\n`, a `\r` not followed by `\n`, NEL (U+0085), LS and PS (U+2028, U+2029), VT and FF (U+000B, U+000C). A character not chosen is an ordinary character for `.`, `^` and `$`.
