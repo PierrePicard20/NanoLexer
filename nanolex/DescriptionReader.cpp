@@ -305,6 +305,7 @@ namespace NanoLexer
 		std::vector<TextAt> stateBlocks;	// content of the %state blocks, at their offset in 'joined'
 		int recoveryLine = 0;
 		auto recovery = LexerGenerator::UnknownRecovery::SkipAttempt;
+		int keywordsTableLine = 0;	// line of %keywords_table, 0 without it
 
 		// actions may span several lines: they are scanned in the whole text, its lines joined by '\n'
 		auto lines = splitLines(text);
@@ -463,6 +464,15 @@ namespace NanoLexer
 						else
 							errors.push_back({ number, "invalid %recovery '" + argument + "', expected 'attempt' or 'char'" });
 					}
+				}
+				else if (section == Section::definitions && directive == "%keywords_table")
+				{
+					if (keywordsTableLine)
+						errors.push_back({ number, "duplicate %keywords_table, already declared at line " + std::to_string(keywordsTableLine) });
+					else if (!argument.empty())
+						errors.push_back({ number, "%keywords_table takes no argument" });
+					else
+						keywordsTableLine = number;
 				}
 				else if (section == Section::rules && directive == "%default")
 				{
@@ -711,6 +721,7 @@ namespace NanoLexer
 
 		// throwEarly: each faulty call throws, so its errors can be attributed to the line being processed
 		auto generator = std::make_unique<LexerGenerator>(lexerName, true);
+		std::map<std::string, int> ruleLines;
 		std::set<std::string> macroNames;
 		for (const auto& macro : macros)
 		{
@@ -763,6 +774,8 @@ namespace NanoLexer
 					auto expression = generator->addExpression(rule.pattern, rule.lexemeName);
 					if (!expression)
 						return;
+					if (!i)
+						ruleLines.emplace(expression->getName(), rule.line);
 					if (!rule.pushedContext.empty())
 						expression->setPushContext(rule.pushedContext);
 					if (rule.pop)
@@ -787,6 +800,7 @@ namespace NanoLexer
 			stateMembers += block.text + "\n";
 		generator->addStateMembers(stateMembers);
 		generator->setUnknownRecovery(recovery);
+		generator->setKeywordsTable(keywordsTableLine != 0);
 		if (userCode.find_first_not_of(" \t\n") != std::string::npos)
 			generator->addMembers(userCode);
 
@@ -796,6 +810,7 @@ namespace NanoLexer
 		});
 
 		Description description;
+		description.ruleLines = std::move(ruleLines);
 		for (const auto& error : errors)
 			description.errors.push_back(formatError(fileName, error.line, error.message));
 		// the <<UNKNOWN>> line of a context may be before or after its rules

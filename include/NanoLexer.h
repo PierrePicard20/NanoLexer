@@ -129,6 +129,25 @@ namespace NanoLexer
 		// Close the current context and open a new one.
 		void newContext(const std::string& name);
 
+		// Keyword tables (off by default): a main-context rule matching a single text of printable ASCII, also matched by
+		// a rule after it (its host rule, typically 'if' and an identifier rule), is recognized by looking the match of
+		// the host rule up in a table instead of by states of its own. The lexer is the same, only smaller: same lexemes,
+		// and the keyword's action (or the default action) runs, not the host's. A rule is folded only when no rule before
+		// it matches its text, and neither it nor its host rule has a push, a trailing context or an anchor; a rule that
+		// could have a host but is not folded gets an information message (see getInfos()).
+		void setKeywordsTable(bool on);
+		inline bool hasKeywordsTable() const { return keywordsTable; }
+
+		// An information message of generateLexer() on a rule of the main context: neither an error nor a warning, it
+		// changes nothing to the generation (a keyword left in the automaton, and why).
+		struct Info
+		{
+			std::string ruleName;	// the lexeme name of the rule
+			std::string message;
+		};
+		// The information messages of generateLexer().
+		inline const std::vector<Info>& getInfos() const { return infos; }
+
 		// Generates the internal data structures of the lexer. Must be called before method generateFiles().
 		// Can be called only once on a generator: a second call throws NanoLexerException.
 		void generateLexer();
@@ -267,6 +286,8 @@ namespace NanoLexer
 		std::map<std::string, Expression>														macros;
 		std::vector<std::string>																declaredLexemes;
 		bool																					isLexerGenerated = false;	// generateLexer() can be called once
+		bool																					keywordsTable = false;
+		std::vector<Info>																		infos;
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
 

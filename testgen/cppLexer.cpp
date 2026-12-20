@@ -1,10 +1,12 @@
 #include "lexgen.h"
 
-void genCppLexer()
+namespace
 {
-    try
+    // CppLexer, and CppKwLexer: the same rules with keyword tables
+    void genCpp(const std::string& name, bool keywordsTable)
     {
-        LexerGenerator lexGen("Cpp");
+        LexerGenerator lexGen(name);
+        lexGen.setKeywordsTable(keywordsTable);
 
         // keywords
         std::vector<std::string> keywords = { "alignas", "continue", "friend", "register", "true", "alignof", "decltype", "goto", "reinterpret_cast", "try", "asm", "default", "if", "return", "type"
@@ -46,6 +48,15 @@ void genCppLexer()
 
         lexGen.generateLexer();
         lexGen.generateFiles("cpp", outputPath);
+    }
+}
+
+void genCppLexer()
+{
+    try
+    {
+        genCpp("Cpp", false);
+        genCpp("CppKw", true);
     }
     catch (const NanoLexerException& e)
     {

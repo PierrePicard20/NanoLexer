@@ -311,6 +311,7 @@ namespace RegularExpression
         ConcatNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children);
 
         void addChild(BaseLexerTreeNode*	child);
+        inline const std::pmr::vector<BaseLexerTreeNode*>& getChildren() const { return m_Children; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;
@@ -336,6 +337,7 @@ namespace RegularExpression
         OrNode(Arena& arena, const std::vector<BaseLexerTreeNode*>& children);
 
         void addChild(BaseLexerTreeNode*	child);
+        inline const std::pmr::vector<BaseLexerTreeNode*>& getChildren() const { return m_Children; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;

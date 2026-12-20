@@ -7,6 +7,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR})
 set (CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(SRCS
+	KeywordTables.cpp
 	LexerBuilder.cpp
 	LexerTreeNode.cpp
 	NanoLexer.cpp
@@ -15,6 +16,7 @@ set(SRCS
 	)
 
 set (HEADERS
+	KeywordTables.h
 	LexerBuilder.h
 	LexerTreeNode.h
 	../include/NanoLexer.h

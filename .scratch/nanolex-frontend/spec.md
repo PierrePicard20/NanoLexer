@@ -112,6 +112,7 @@ Newline     \n|(\r\n)
 | `%{ ... %}` content (definitions), copied as one block | new `addPrologue` |
 | `%type T` (rules) | new `setReturnType` |
 | `%lexeme X Y ...` (definitions, one or more names, several lines allowed) | new `declareLexeme`, once per name: `Lexeme::X_` without rule, reported by an action with `accept(Lexeme::X_)` (see `.scratch/declared-lexemes/issues/01-declare-lexeme-and-accept.md`) |
+| `%keywords_table` (definitions) | new `setKeywordsTable(true)`: keywords recognized by a table lookup on their host rule's match (see `.scratch/keywords-table/issues/01-fold-keywords-into-host-rule.md`) |
 | pattern (any context) | `addExpression` (quoted literals rely on the regex syntax's own `"..."`, so `addVerbatimExpression` is not used) |
 | `%push C` / `%pop` | `setPushContext` / `setPopAction` |
 | `%name X` after a pattern (main context only) | name argument of `addExpression` |

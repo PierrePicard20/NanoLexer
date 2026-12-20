@@ -322,6 +322,29 @@ On `a = /b/ ; c / d`, the lexemes are `id_`, `op_`, `regex_` (`/b/`), `op_`, `id
 - `accept` does not return from `lex()`: an action still returns a value, `getAcceptedLexeme()` without `%type`. With `%type`, declared lexemes are rarely needed: the action returns a token of its own type.
 - `accept` is a member of the lexer state: a `%state` member cannot be named `accept`.
 
+### Keywords in a table: `%keywords_table`
+
+Each keyword written as a rule of its own (`if`, `while`, ...) before an identifier rule adds states to the automaton, and code to the generated lexer. With `%keywords_table` in the definitions section (`LexerGenerator::setKeywordsTable(true)` with the library), the keywords leave the automaton: the lexer matches the identifier rule, then looks its match up in a table of the keywords (a `std::unordered_map`) built once.
+
+```
+%keywords_table
+%%
+if
+while
+[a-zA-Z_][a-zA-Z_0-9]*      %name identifier
+[ \t\n]+                    {}
+```
+
+The lexer is the same, only smaller: the same lexemes (`if_` for `if`, `identifier_` for `iff`), and the action that runs for a keyword is its own, or the default action, never the one of the identifier rule. On the C++ lexer of the tests (73 keywords), the main context goes from 372 states to 26, the header from about 4000 lines to about 1200. Off by default.
+
+A rule is a *keyword* when it matches a single text (`if`, `"if"`, `char16_t`), also matched by a rule after it: its *host rule*, the rule that would match the text if the keyword's rule did not exist. A keyword is put in the table of its host rule when:
+
+- no rule before it matches its text (it would never be accepted anyway);
+- its text is printable ASCII (from space to `~`): such a character is one code unit whatever `CharT`, and it is never a line end, so the table finds the text whatever the options of the lexer;
+- neither it nor its host rule has a push, a trailing context or an anchor (`^`, `$`). The keyword may have an action.
+
+A lexer may have several host rules (`[a-z]+` for `if`, `[A-Z]+` for `END`), each with its keywords; the generated lexer keeps them in a single table, looked up only after a match of a host rule (a rule `r$` at the end of the input may match the text of a keyword: it is not looked up). Only the main context has keyword tables. A keyword that has a host rule but cannot be put in its table stays in the automaton, and nanolex prints an information message at its line, with the reason (`file.nl(4): info: ...`): not a warning, `-Werror` ignores it. With the library, `LexerGenerator::getInfos()` lists them after `generateLexer()`. `getDebugString()` shows each table after the states of the main context: `keywords(3):if->1,while->2;` (the id of the host rule, then each keyword and its id).
+
 ---
 
 ## Contexts

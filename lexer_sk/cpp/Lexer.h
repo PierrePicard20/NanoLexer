@@ -10,7 +10,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <utility>
+#include <utility>$(KeywordIncludes)
 $(Prologue)
 
 #ifndef NANOLEXER_BASIC_STRING_CONCEPT
@@ -358,7 +358,7 @@ $(LexerContextsMethods)
                 if (current._nl_main())
                 {
                     if (current._nl_nbRead > _nl_saved._nl_nbRead)
-                        current = _nl_saved;    // rollback to the last accept
+                        current = _nl_saved;    // rollback to the last accept$(KeywordLookup)
                 }
                 else
                 {
@@ -420,7 +420,7 @@ $(PrivateMembers)
         {
             _nl_accepted = l;
             _nl_saved = current;
-        }
+        }$(KeywordTables)
 
     public:
 $(Members)

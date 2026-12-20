@@ -66,6 +66,13 @@ int main(int argc, char* argv[])
 	try
 	{
 		description.generator->generateLexer();
+		// the information messages of the build of the lexer (keyword tables), at the line of their rule: not warnings,
+		// -Werror ignores them
+		for (const auto& info : description.generator->getInfos())
+		{
+			auto line = description.ruleLines.find(info.ruleName);
+			std::cerr << NanoLexer::formatError(input, (line != description.ruleLines.end()) ? line->second : 0, "info: " + info.message) << std::endl;
+		}
 		// generateFiles() resolves a relative path from the executable's directory: -o is relative to the current one
 		description.generator->generateFiles(language, std::filesystem::absolute(output).string());
 	}

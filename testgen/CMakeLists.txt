@@ -12,10 +12,12 @@ set(SRCS
 	simpleLexer1.cpp
 	stateLexers.cpp
 	unicodeLexer.cpp
+	keywordLexers.cpp
 	)
 	
 set(HEADERS
 	lexgen.h
+	keywordLexerDefinitions.h
     )
 
 add_executable(testgen ${SRCS} ${HEADERS})

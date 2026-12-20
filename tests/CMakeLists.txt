@@ -32,6 +32,7 @@ set (SRCS
 	CodePointTestCase.cpp
 	SetAlgebraTestCase.cpp
 	InputDecodingTestCase.cpp
+	KeywordsTableTestCase.cpp
 	)
 
 set (HEADERS
@@ -51,6 +52,11 @@ set (GEN_HEADERS
 	${GEN_DIR}/SkipAttemptLexer.h
 	${GEN_DIR}/SkipOneCharLexer.h
 	${GEN_DIR}/UnicodeLexer.h
+	${GEN_DIR}/CppKwLexer.h
+	${GEN_DIR}/KwMixLexer.h
+	${GEN_DIR}/KwMixTableLexer.h
+	${GEN_DIR}/KwActionsLexer.h
+	${GEN_DIR}/KwActionsTableLexer.h
 	)
 
 file(GLOB LEXER_SKELETONS ${CMAKE_SOURCE_DIR}/lexer_sk/cpp/*)

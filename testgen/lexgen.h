@@ -13,5 +13,6 @@ void genCppLexer();
 void genCMultilineCommentLexer();
 void genStateLexers();
 void genUnicodeLexer();
+void genKeywordLexers();
 
 #endif

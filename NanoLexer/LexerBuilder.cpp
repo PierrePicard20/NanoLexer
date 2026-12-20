@@ -69,26 +69,6 @@ namespace RegularExpression
             }
         }
 
-        bool contains(const Set* set, int c)
-        {
-            auto in = [c](const std::pmr::set<Interval>& intervals) {
-                for (const auto& interval : intervals)
-                    if (interval.getMin() <= c && c <= interval.getMax())
-                        return true;
-                return false;
-            };
-            if (auto interval = dynamic_cast<const Interval*>(set))
-                return interval->getMin() <= c && c <= interval->getMax();
-            if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
-                return in(multiInterval->getIntervals());
-            if (auto antiInterval = dynamic_cast<const MultiAntiInterval*>(set))
-                return !in(antiInterval->getIntervals());
-            if (set == WholeSet::get())
-                return true;
-            assert(set == EmptySet::get());
-            return false;
-        }
-
         // Adds the intervals [first, last] to a MultiInterval or a MultiAntiInterval.
         template <typename MultiSet>
         const Set* addIntervals(MultiSet* set, const std::vector<std::pair<int, int>>& intervals)
@@ -129,6 +109,26 @@ namespace RegularExpression
             }
             return makeIntervals(intervals, arena);
         }
+    }
+
+    bool contains(const Set* set, int c)
+    {
+        auto in = [c](const std::pmr::set<Interval>& intervals) {
+            for (const auto& interval : intervals)
+                if (interval.getMin() <= c && c <= interval.getMax())
+                    return true;
+            return false;
+        };
+        if (auto interval = dynamic_cast<const Interval*>(set))
+            return interval->getMin() <= c && c <= interval->getMax();
+        if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
+            return in(multiInterval->getIntervals());
+        if (auto antiInterval = dynamic_cast<const MultiAntiInterval*>(set))
+            return !in(antiInterval->getIntervals());
+        if (set == WholeSet::get())
+            return true;
+        assert(set == EmptySet::get());
+        return false;
     }
 
     //////////////////////////////////////////////////////////////////////////
@@ -564,6 +564,7 @@ namespace RegularExpression
         m_mapPush = std::move(ctx.m_mapPush);
         m_giveBacks = std::move(ctx.m_giveBacks);
         m_plainRules = std::move(ctx.m_plainRules);
+        m_ruleCount = ctx.m_ruleCount;
         m_testsLineStart = ctx.m_testsLineStart;
         m_plainStart = ctx.m_plainStart;
     }
@@ -572,6 +573,7 @@ namespace RegularExpression
     {
         m_phead = m_arena.make<OrNode>(m_arena, list);
         m_plainRules = plainRules;
+        m_ruleCount = list.size();
     }
 
     void LexerContext::ComputeLexer()
@@ -659,7 +661,7 @@ namespace RegularExpression
             dfa.push_back({ positions, -1, acceptAtEnd(positions), {} });
             return (int)dfa.size() - 1;
         };
-        const bool hasAnchor = m_plainRules.size() < (size_t)m_lexemeCount;
+        const bool hasAnchor = m_plainRules.size() < m_ruleCount;
         initialStateOf(firstPos);     // state 0, with all the rules
         int plainInitial = 0;         // with the rules without '^'
         if (hasAnchor)

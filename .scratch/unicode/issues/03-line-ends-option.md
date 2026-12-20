@@ -29,4 +29,5 @@ A JavaScript line comment written `//.*` swallows a U+2028. A description can wr
 ## Notes
 
 - NEL, LS and PS are above U+00FF: their bits are meaningful only once characters are code points, in a `std::u32string` lexer or after input decoding ([02](02-decode-utf8-utf16-input.md)). In a `std::string` lexer the byte 0x85 is a UTF-8 continuation byte, not NEL: once [02](02-decode-utf8-utf16-input.md) decodes the input, NEL is the two positions `C2 85`. With the option `codeUnits` (Latin-1), decide whether the byte 0x85 is NEL.
+- [keywords-table 01](../../keywords-table/issues/01-fold-keywords-into-host-rule.md) folds only printable-ASCII keywords, so the mask does not change which keywords are folded; but its tests use `crlfAsNewline` and must be updated with the rename.
 - An idea for later: a predefined `\R` (any line end of RL1.6), for descriptions that want to name line ends without the option.

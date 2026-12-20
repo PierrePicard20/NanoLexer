@@ -19,3 +19,4 @@ Some programming languages have case-insensitive keywords (SQL, Pascal, Fortran,
 
 - Full case folding (`ß` matching `SS`, UTS #18 RL2.4) is out of scope: it maps one character to several and changes the length of a match.
 - Turkish dotted/dotless `i` (status T in `CaseFolding.txt`) is excluded.
+- A case-insensitive rule matches several texts, so [keywords-table 01](../../keywords-table/issues/01-fold-keywords-into-host-rule.md) does not fold it into a host rule. Folding them is a possible follow-up, and not a matter of lowercasing the match before the lookup: with simple case folding the keyword `k` also matches U+212A KELVIN SIGN, which an ASCII table would miss.

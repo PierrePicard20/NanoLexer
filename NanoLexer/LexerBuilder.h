@@ -18,6 +18,9 @@ namespace RegularExpression
 
     typedef std::unordered_set<CHARSET_TYPE>   SET_CHAR;
 
+    // True if the character c is in the set, whatever its class.
+    bool contains(const Set* set, int c);
+
     // How a rule r/s gives its trailing context 's' back once r s is matched; for a rule r$, 's' is the '\n' (at the end of
     // the input, there is nothing to give back). Lengths are in characters, as read by
     // _nl_get(): a character may cover two positions of the input.
@@ -114,6 +117,7 @@ namespace RegularExpression
         Arena&                              m_arena;    // of the generator, which owns the trees and m_phead
         BaseLexerTreeNode*	                m_phead;
         std::vector<BaseLexerTreeNode*>     m_plainRules;   // the trees of the rules without the anchor '^'
+        size_t                              m_ruleCount = 0;    // the rules in the automaton: not the keywords of a table
         std::vector<std::unique_ptr<State>> m_states;     // the minimal DFA, s0 first, in the order of their ids
         bool            m_testsLineStart = false;   // the rules ^r make a difference: a match has two possible initial states
         const State*    m_plainStart = nullptr;     // then, the one out of the beginning of a line; null if nothing can match there

@@ -5,6 +5,7 @@
 #include "../include/NanoLexer.h"
 #include "shared.h"
 #include "LexerBuilder.h"
+#include "KeywordTables.h"
 #include <filesystem>
 #include <cassert>
 #ifdef WIN32
@@ -77,6 +78,68 @@ namespace
 	}
 
 	const char* mainContextName = "main_context";
+
+	// A keyword text (printable ASCII) as the content of a C++ string literal.
+	std::string toCppLiteral(const std::u32string& text)
+	{
+		std::string literal;
+		for (auto c : text)
+		{
+			if (c == '\\' || c == '"')
+				literal += '\\';
+			literal += (char)c;
+		}
+		return literal;
+	}
+
+	// The members of the generated lexer for the keyword tables: a single table of the keywords of every host rule,
+	// looked up by _nl_findKeyword() once the match is final. 'hostCases' are the cases of the host rules, 'entries' the
+	// entries of the table.
+	std::string keywordTablesCode(const std::string& hostCases, const std::string& entries)
+	{
+		return R"(
+
+        // Keyword tables (%keywords_table): the match of a host rule found in its table is the lexeme of the keyword.
+        struct _nl_KeywordHash
+        {
+            using is_transparent = void;    // looked up with the match string, without a copy
+            std::size_t operator()(std::basic_string_view<CharT, Traits> _nl_s) const
+            {
+                std::size_t _nl_h = 2166136261u;    // FNV-1a
+                for (CharT _nl_c : _nl_s)
+                    _nl_h = (_nl_h ^ (std::size_t)_nl_c) * 16777619u;
+                return _nl_h;
+            }
+        };
+        using _nl_Keywords = std::unordered_map<std::basic_string<CharT, Traits>, Lexeme, _nl_KeywordHash, std::equal_to<>>;
+
+        // The keywords are printable ASCII: each character is one code unit, whatever CharT.
+        static _nl_Keywords _nl_makeKeywords(std::initializer_list<std::pair<const char*, Lexeme>> _nl_list)
+        {
+            _nl_Keywords _nl_keywords;
+            for (const auto& [_nl_text, _nl_lexeme] : _nl_list)
+                _nl_keywords.emplace(std::basic_string<CharT, Traits>(_nl_text, _nl_text + std::char_traits<char>::length(_nl_text)), _nl_lexeme);
+            return _nl_keywords;
+        }
+
+        // Once the match is final (after a rollback), before its action: the match of a host rule may be a keyword. The
+        // text of a keyword ends a match of its own host rule only, so one table serves them all. The match of another
+        // rule may have the text of a keyword (r$ at the end of the input, r/s once s is given back): it is not looked up.
+        void _nl_findKeyword()
+        {
+            switch (_nl_accepted)
+            {
+)" + hostCases + R"(                break;
+            default:
+                return;
+            }
+            static const _nl_Keywords _nl_keywords = _nl_makeKeywords({
+)" + entries + R"(            });
+            auto _nl_k = _nl_keywords.find(getMatchString());
+            if (_nl_k != _nl_keywords.end())
+                _nl_accepted = _nl_k->second;
+        })";
+	}
 }
 
 namespace NanoLexer
@@ -359,6 +422,9 @@ namespace NanoLexer
 		std::string declarations;
 		std::ostringstream lexNames, nameCases, exprCases, onMatch;
 		std::map<std::string, std::unique_ptr<RegularExpression::LexerContext>> contexts;
+		// the rules of the main context as the keyword tables see them, by id, and the tables chosen
+		std::map<int, RegularExpression::KeywordCandidate> keywordCandidates;
+		std::map<int, std::vector<int>> keywordTables;
 		// an element of the Lexeme enum, with its cases of getLexemeName() and getLexemeExpression()
 		auto addLexeme = [&](const std::string& name, const std::string& expression) {
 			if (lexNames.tellp() > 0)
@@ -378,6 +444,7 @@ namespace NanoLexer
 		{
 			std::vector<RegularExpression::BaseLexerTreeNode*>  expRegTrees;
 			std::vector<RegularExpression::BaseLexerTreeNode*>  plainTrees;		// the rules without the anchor '^'
+			std::vector<int> treeIds;	// the id of each tree of expRegTrees
 			std::set<int> popIds;
 			RegularExpression::GiveBacks giveBacks;
 			auto& expressions = std::get<1>(context);
@@ -420,6 +487,23 @@ namespace NanoLexer
 					addLexeme(expr.first, normalizeExpression(name2expr.find(expr.first)->second));
 				auto tree = expr.second.tree;
 				auto trailingTree = expr.second.trailingTree;
+				if (isMainContext && keywordsTable)
+				{
+					// before the end marker is added to the tree
+					RegularExpression::KeywordCandidate candidate{ id, expr.first };
+					auto isLineEnd = dynamic_cast<RegularExpression::LineEndNode*>(trailingTree) != nullptr;
+					candidate.text = RegularExpression::singleText(tree);
+					if (candidate.text && trailingTree && !isLineEnd)
+					{
+						auto trailingText = RegularExpression::singleText(trailingTree);
+						candidate.text = trailingText ? std::optional<std::u32string>(*candidate.text + *trailingText) : std::nullopt;
+					}
+					candidate.push = expr.second.getAction() == ActionOnMatch::push;
+					candidate.trailingContext = trailingTree && !isLineEnd;
+					candidate.lineEnd = isLineEnd;
+					candidate.lineStart = expr.second.atLineStart;
+					keywordCandidates.emplace(id, std::move(candidate));
+				}
 				auto concatNode = dynamic_cast<RegularExpression::ConcatNode*>(tree);
 				if (!concatNode)
 				{
@@ -434,9 +518,28 @@ namespace NanoLexer
 				}
 				concatNode->addChild(arena->make<RegularExpression::EndNode>(*arena, id));
 				expRegTrees.push_back(concatNode);
+				treeIds.push_back(id);
 				if (!expr.second.atLineStart)
 					plainTrees.push_back(concatNode);
 				id++;
+			}
+			// the keywords of a table leave the automaton
+			if (isMainContext && keywordsTable && !expRegTrees.empty())
+			{
+				std::vector<RegularExpression::KeywordCandidate> candidates;
+				for (const auto& [candidateId, candidate] : keywordCandidates)
+					candidates.push_back(candidate);
+				auto folding = RegularExpression::foldKeywords(*arena->make<RegularExpression::OrNode>(*arena, expRegTrees), candidates);
+				for (const auto& [ruleId, message] : folding.infos)
+					infos.push_back({ keywordCandidates.at(ruleId).name, message });
+				keywordTables = std::move(folding.tables);
+				std::set<RegularExpression::BaseLexerTreeNode*> foldedTrees;
+				for (const auto& [hostId, keywordIds] : keywordTables)
+					for (auto keywordId : keywordIds)
+						foldedTrees.insert(expRegTrees[std::find(treeIds.begin(), treeIds.end(), keywordId) - treeIds.begin()]);
+				auto isFolded = [&](RegularExpression::BaseLexerTreeNode* tree) { return foldedTrees.count(tree) > 0; };
+				expRegTrees.erase(std::remove_if(expRegTrees.begin(), expRegTrees.end(), isFolded), expRegTrees.end());
+				plainTrees.erase(std::remove_if(plainTrees.begin(), plainTrees.end(), isFolded), plainTrees.end());
 			}
 			if (!isMainContext && expressions.empty())
 				addErrorMessage("Context '" + contextName + "' has no rule");
@@ -445,11 +548,11 @@ namespace NanoLexer
 				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
 			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, giveBacks, *arena));
 			assert(pair.second);
-			auto* context = pair.first->second.get();
-			context->setExpRegList(expRegTrees, plainTrees);
-			context->ComputeLexer();
+			auto* lexerContext = pair.first->second.get();
+			lexerContext->setExpRegList(expRegTrees, plainTrees);
+			lexerContext->ComputeLexer();
 
-			lexemeCount += context->getLexemeCount();
+			lexemeCount += lexerContext->getLexemeCount();
 		}
 		// the declared lexemes follow the lexemes of the rules; a clash with a rule is checked here, whatever the order of
 		// the calls
@@ -523,7 +626,42 @@ namespace NanoLexer
 			source += currentContext->bodyToCpp(contextFailure, id2OnMatchCode);
 			// once its pushed contexts are known: the dump shows them
 			debugString += currentContext->getDebugString();
+			// each keyword table follows the states of the main context: host id, then each keyword text and its id
+			if (currentContextName == mainContextName)
+			{
+				for (const auto& [hostId, keywordIds] : keywordTables)
+				{
+					debugString += "keywords(" + std::to_string(hostId) + "):";
+					for (size_t k = 0; k < keywordIds.size(); k++)
+					{
+						const auto& text = *keywordCandidates.at(keywordIds[k]).text;
+						debugString += k ? "," : "";
+						for (auto c : text)
+							debugString += (char)c;		// printable ASCII
+						debugString += "->" + std::to_string(keywordIds[k]);
+					}
+					debugString += ";\n";
+				}
+			}
 		}
+		std::string hostCases;
+		std::vector<std::string> entries;
+		for (const auto& [hostId, keywordIds] : keywordTables)
+		{
+			hostCases += "            case Lexeme::" + keywordCandidates.at(hostId).name + "_:\n";
+			for (auto keywordId : keywordIds)
+			{
+				const auto& keyword = keywordCandidates.at(keywordId);
+				entries.push_back("                {\"" + toCppLiteral(*keyword.text) + "\", Lexeme::" + keyword.name + "_}");
+			}
+		}
+		std::string tableEntries;
+		for (size_t k = 0; k < entries.size(); k++)
+			tableEntries += entries[k] + (k + 1 < entries.size() ? ",\n" : "\n");
+		// nothing at all without table: the header is the same as without the option
+		variables.emplace_back("$(KeywordIncludes)", keywordTables.empty() ? "" : "\n#include <functional>\n#include <unordered_map>");
+		variables.emplace_back("$(KeywordLookup)", keywordTables.empty() ? "" : "\n                    _nl_findKeyword();");
+		variables.emplace_back("$(KeywordTables)", keywordTables.empty() ? "" : keywordTablesCode(hostCases, tableEntries));
 		variables.emplace_back("$(PublicMembers)", publicMembers);
 		variables.emplace_back("$(ProtectedMembers)", protectedMembers);
 		variables.emplace_back("$(PrivateMembers)", privateMembers);
@@ -642,6 +780,10 @@ namespace NanoLexer
 	void LexerGenerator::addStateMembers(const std::string& code)
 	{
 		stateMembers = code;
+	}
+	void LexerGenerator::setKeywordsTable(bool on)
+	{
+		keywordsTable = on;
 	}
 	void LexerGenerator::setUnknownRecovery(UnknownRecovery recovery)
 	{

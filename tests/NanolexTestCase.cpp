@@ -492,3 +492,36 @@ TEST(NanolexTest, TestDescriptionsHaveNoWarnings) {
     }
     ASSERT_LT(0, count);
 }
+
+namespace
+{
+    // a keyword with a push cannot be folded into the table of [a-z]+ (line 4)
+    const std::string descriptionWithKeywordInfo = "%keywords_table\n%%\n[0-9]+ %name number\nif %push C\n[a-z]+ %name id\n%context C\n\\) %pop\n";
+}
+
+// An information message of the keyword tables is printed at the line of its rule, after generateLexer(); the lexer is
+// generated.
+TEST(NanolexTest, CliPrintsKeywordTableInfoAtTheLineOfTheRule) {
+    auto dir = uniqueTempDir("nanolex_cli_keywords_");
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliKeywords", descriptionWithKeywordInfo, stderrText);
+    ASSERT_EQ(0, status) << stderrText;
+    stderrText.erase(std::remove(stderrText.begin(), stderrText.end(), '\r'), stderrText.end());   // stderr is in text mode
+    auto expected = (dir / "NlCliKeywords.nl").string() + "(4): info: rule 'if' stays in the automaton, not in a keyword table: it has a push\n";
+    ASSERT_EQ(expected, stderrText);
+    ASSERT_TRUE(std::filesystem::exists(dir / "NlCliKeywordsLexer.h"));
+    std::filesystem::remove_all(dir);
+}
+
+// An information message is not a warning: with -Werror, nanolex still generates the lexer.
+TEST(NanolexTest, CliWithWerrorIgnoresKeywordTableInfo) {
+    auto dir = uniqueTempDir("nanolex_cli_keywords_werror_");
+    std::string stderrText;
+    int status = runNanolex(dir, "NlCliKeywordsWerror", descriptionWithKeywordInfo, stderrText, "-Werror");
+    ASSERT_EQ(0, status) << stderrText;
+    stderrText.erase(std::remove(stderrText.begin(), stderrText.end(), '\r'), stderrText.end());
+    auto expected = (dir / "NlCliKeywordsWerror.nl").string() + "(4): info: rule 'if' stays in the automaton, not in a keyword table: it has a push\n";
+    ASSERT_EQ(expected, stderrText);
+    ASSERT_TRUE(std::filesystem::exists(dir / "NlCliKeywordsWerrorLexer.h"));
+    std::filesystem::remove_all(dir);
+}
