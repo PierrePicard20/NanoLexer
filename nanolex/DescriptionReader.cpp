@@ -127,7 +127,7 @@ namespace NanoLexer
 		}
 
 		// Position of the end of the pattern starting a rule line: as in Lex, the first blank that is not
-		// escaped, quoted or inside a character class.
+		// escaped, quoted or inside a character class. Inside a character class, '"' is an ordinary character.
 		std::size_t patternEnd(const std::string& line)
 		{
 			bool quoted = false;
@@ -137,7 +137,7 @@ namespace NanoLexer
 				char c = line[i];
 				if (c == '\\')
 					i++;
-				else if (c == '"')
+				else if (c == '"' && !inClass)
 					quoted = !quoted;
 				else if (quoted)
 					continue;

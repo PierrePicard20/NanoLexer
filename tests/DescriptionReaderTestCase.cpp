@@ -185,6 +185,15 @@ TEST(DescriptionReaderTest, PatternWithBlankAndBracesIsNotAnAction) {
     ASSERT_EQ("{}", actionOf("%%\n\"{ }\"\t{{}}\n", "_lexeme_1"));
 }
 
+// Inside brackets, '"' is an ordinary character: it does not start a quoted string, and a blank after the brackets
+// ends the pattern.
+TEST(DescriptionReaderTest, QuoteInsideBracketsDoesNotHideTheAction) {
+    ASSERT_EQ(" q(); ", actionOf("%%\n[\"] { q(); }\n", "_lexeme_1"));
+    ASSERT_EQ(" q(); ", actionOf("%%\n[a\"b] { q(); }\n", "_lexeme_1"));
+    ASSERT_EQ(" q(); ", actionOf("%%\n\\\" { q(); }\n", "_lexeme_1"));
+    ASSERT_EQ(" q(); ", actionOf("%%\n\"a b\" { q(); }\n", "_lexeme_1"));
+}
+
 TEST(DescriptionReaderTest, MultiLineActionIsAttachedToItsRule) {
     auto text = "%%\nabc {\n    if (x) { y(); }\n}\ndef { z(); }\n";
     ASSERT_EQ("\n    if (x) { y(); }\n", actionOf(text, "abc"));

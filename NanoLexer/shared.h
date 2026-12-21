@@ -10,7 +10,7 @@
 using MacroLookup = std::function<bool(const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)>;
 
 // All the state of one parse, passed to the pure Bison parser. Only the Flex scanner keeps global state (its position,
-// verbatim mode and buffer), reset at the start of each parse.
+// start condition, between quotes or brackets, and buffer), reset at the start of each parse.
 struct ParseContext
 {
 	ParseContext(RegularExpression::Arena& arena_, const MacroLookup& macros_, const std::string& postfixMsg_, bool isRule_)

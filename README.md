@@ -478,6 +478,7 @@ catch (const NanoLexerException& e)
 | `x{2,}`         | Two or more `x`'s |
 | `x{4}`          | Exactly four `x`'s |
 | `{name}`        | Expansion of the macro `name` |
+| `"text"`        | The text `text`: only `"` and the escapes are special (see below) |
 | `\X`            | If `X` is `a b f n r t v`: ANSI-C escape. Otherwise: literal `X` (used to escape operators such as `*`) |
 | `\0`            | Null character (ASCII 0) |
 | `\267`          | Character with octal value 267 |
@@ -503,6 +504,15 @@ catch (const NanoLexerException& e)
 | `\w`, `\W`      | A word character `[0-9A-Za-z_]`; any character but a word character |
 | `\d`, `\D`      | A digit `[0-9]`; any character but a digit |
 | `\s`, `\S`      | A space `[\t\n\v\f\r ]`; any character but a space |
+
+Between double quotes, every character stands for itself: `"a*"` is `a` followed by `*`, `"{L}"` is the three characters `{L}` (not the macro `L`), `"[:digit:]"` is the nine characters `[:digit:]`, `"$"` and `"^"` are the characters `$` and `^`. Only two characters are special there:
+
+- `"` ends the string. A quote left open at the end of the expression is an error.
+- `\` starts an escape. The character escapes keep their meaning: `\n`, `\t`, `\v`, `\b`, `\r`, `\f`, `\a`, `\x3d`, `\u{...}` / `\x{...}`, `\"` (the character `"`), `\\` (the character `\`), and `\X` for any other `X` is `X`. The class escapes `\d`, `\w`, `\s`, `\D`, `\W`, `\S` are an error between quotes: write `"\\d"` for the text `\d`, or move the class out of the quotes.
+
+Inside brackets, `"` is an ordinary character: `["]` matches `"`, `[a"b]` matches `a`, `"` or `b`. `addVerbatimExpression(text)` matches exactly `text`, whatever it contains.
+
+> Earlier versions interpreted more between quotes: `"\d"` was a digit, `"{name}"` expanded the macro, `"[:digit:]"` was a digit, an unterminated quote was accepted, and `addVerbatimExpression()` did not escape its argument (`addVerbatimExpression("\\d")` matched a digit). Such rules now match the text, or are reported as errors.
 
 The classes are ASCII only, also in a lexer over code points: `\d` is `[0-9]` and does not match `٣` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)). Their negations (`\W`, `\D`, `\S`, and `[^...]`) include every code point outside them.
 

@@ -322,8 +322,14 @@ namespace NanoLexer
 
 	LexerGenerator::Expression* LexerGenerator::addVerbatimExpression(const std::string& expr, const std::string& name)
 	{
+		// between quotes, only '\' and '"' are not themselves
 		std::string verbatimStr = "\"";
-		verbatimStr += expr;
+		for (auto c : expr)
+		{
+			if (c == '\\' || c == '"')
+				verbatimStr += '\\';
+			verbatimStr += c;
+		}
 		verbatimStr += "\"";
 		name2expr.emplace(name, expr);
 		return addExpression(verbatimStr, name);

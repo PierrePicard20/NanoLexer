@@ -45,6 +45,8 @@ _Avoid_: reserved word
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
 
+**Quoted string**: text between double quotes in a regular expression (`"/*"`): every character stands for itself, except the character escapes (`\n`, `\"`, `\\`, `\u{...}`, ...), which keep their meaning; a macro reference or a POSIX class there is text, a class escape (`\d`) is an error. A **verbatim expression** (`addVerbatimExpression()`) is a rule whose whole expression is a text, matched exactly.
+
 **Trailing context**: the part `s` of a rule `r/s`: text that must follow `r` for the rule to match, but that is not part of the lexeme and is read again by the next match. Unrelated to a *context*, which is a set of rules.
 
 **Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.

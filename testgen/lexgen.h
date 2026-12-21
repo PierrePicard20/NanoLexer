@@ -14,5 +14,6 @@ void genCMultilineCommentLexer();
 void genStateLexers();
 void genUnicodeLexer();
 void genKeywordLexers();
+void genVerbatimLexer();
 
 #endif

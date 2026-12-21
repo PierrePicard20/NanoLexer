@@ -23,15 +23,28 @@ not conform to C89. See Debian bug 333231
 
 int rowPosition;
 int prevRowPosition;
-bool verbatim;
+int quoteRowPosition;	// of the '"' opening the current quoted string
 
 void addParsingErrorMessage(ParseContext& ctx, const std::string& msg);
 
 // Reports an error at the current token; returns the character value given to the parser in its place, which goes on.
-static int scanError(ParseContext& ctx, const char* msg)
+static int scanError(ParseContext& ctx, const std::string& msg)
 {
-	addParsingErrorMessage(ctx, std::string(msg) + " at row " + std::to_string(prevRowPosition));
+	addParsingErrorMessage(ctx, msg + " at row " + std::to_string(prevRowPosition));
 	return 0xFFFD;
+}
+
+// A class escape (\d, \w, \s and their complements) between quotes, where it has no meaning: an error.
+static int classEscapeError(ParseContext& ctx, const char* text)
+{
+	const std::string escape(text);
+	return scanError(ctx, "Class escape '" + escape + "' between quotes (write '\\" + escape + "' for the text, or move the class out of the quotes)");
+}
+
+// The value of a hex digit.
+static int hexDigit(char h)
+{
+	return ((h >= '0' && h <= '9') ? h - '0' : (h >= 'a' && h <= 'f') ? 10 + h - 'a' : 10 + h - 'A');
 }
 
 // The code point of the escape \u{...} or \x{...}: 1 to 6 hex digits, at most 10FFFF.
@@ -42,12 +55,17 @@ static int codePointOf(ParseContext& ctx, const char* text, int length)
 	long value = 0;
 	for (int i = 0; i < count && value <= 0x10FFFF; i++)
 	{
-		const char h = digits[i];
-		value = value * 16 + ((h >= '0' && h <= '9') ? h - '0' : (h >= 'a' && h <= 'f') ? 10 + h - 'a' : 10 + h - 'A');
+		value = value * 16 + hexDigit(digits[i]);
 	}
 	if (count > 6 || value > 0x10FFFF)
 		return scanError(ctx, "Invalid code point escape (1 to 6 hex digits, at most 10FFFF)");
 	return (int)value;
+}
+
+// The value of the two hex digits of the escape \xHH.
+static int hexValueOf(const char* digits)
+{
+	return hexDigit(digits[0]) * 16 + hexDigit(digits[1]);
 }
 
 // The code point of a well-formed UTF-8 sequence of 2 to 4 bytes.
@@ -64,6 +82,11 @@ static int decodeUtf8(const char* text)
 
 %option 8bit
 
+/* QUOTED: between quotes, where every character stands for itself but the escapes; CLASS: between brackets, where '"'
+   is an ordinary character. The rules without start condition apply in INITIAL and CLASS, not between quotes. */
+%x QUOTED
+%s CLASS
+
 SpecialCharacter    \.|\(|\)|\[|\]|\-|\+|\*|\{|\}|\\|\?|\^|\||,|\/
 
 /* a well-formed UTF-8 sequence of 2 to 4 bytes: no overlong form, no surrogate, at most 10FFFF */
@@ -73,13 +96,13 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 
 [0-9]				{prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return _INT_DIGIT_;}
 [a-fA-F]			{prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return _HEXA_LETTER_;}
-\\n					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\n'; return _NEW_LINE_;}
-\\t					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\t'; return _TAB_;}
-\\v					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\v'; return _VTAB_;}
-\\b					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\b'; return _BSPACE_;}
-\\r					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\r'; return _CRET_;}
-\\f					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\f'; return _FFEED_;}
-\\a					{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\a'; return _BEEP_;}
+<INITIAL,CLASS,QUOTED>\\n			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\n'; return _NEW_LINE_;}
+<INITIAL,CLASS,QUOTED>\\t			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\t'; return _TAB_;}
+<INITIAL,CLASS,QUOTED>\\v			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\v'; return _VTAB_;}
+<INITIAL,CLASS,QUOTED>\\b			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\b'; return _BSPACE_;}
+<INITIAL,CLASS,QUOTED>\\r			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\r'; return _CRET_;}
+<INITIAL,CLASS,QUOTED>\\f			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\f'; return _FFEED_;}
+<INITIAL,CLASS,QUOTED>\\a			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\a'; return _BEEP_;}
 \[:alnum:\]			{prevRowPosition = rowPosition;rowPosition++; return _ALNUM_;}
 \[:lower:\]			{prevRowPosition = rowPosition;rowPosition++; return _LOWER_;}
 \[:upper:\]			{prevRowPosition = rowPosition;rowPosition++; return _UPPER_;}
@@ -91,29 +114,38 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 \[:print:\]			{prevRowPosition = rowPosition;rowPosition++; return _PRINT_;}
 \[:graph:\]			{prevRowPosition = rowPosition;rowPosition++; return _GRAPH_;}
 \[:punct:\]			{prevRowPosition = rowPosition;rowPosition++; return _PUNCT_;}
-\\x					{prevRowPosition = rowPosition;rowPosition++; return _PREFIX_;}
-\\[ux]\{[0-9a-fA-F]+\}	{prevRowPosition = rowPosition;rowPosition++; yylval.character = codePointOf(ctx, yytext, yyleng); return _CHAR_;}
-\\u					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid code point escape (\\u{...} expected)"); return _CHAR_;}
+<QUOTED>\\[dswDSW]	{prevRowPosition = rowPosition;rowPosition++; yylval.character = classEscapeError(ctx, yytext); return _CHAR_;}
+\\x						{prevRowPosition = rowPosition;rowPosition++; return _PREFIX_;}
+<QUOTED>\\x[0-9a-fA-F]{2}		{prevRowPosition = rowPosition;rowPosition++; yylval.character = hexValueOf(yytext + 2); return _CHAR_;	/* a digit between quotes is a character: \xHH is one token */}
+<QUOTED>\\x					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid hexadecimal escape (\\xHH expected)"); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>\\[ux]\{[0-9a-fA-F]+\}	{prevRowPosition = rowPosition;rowPosition++; yylval.character = codePointOf(ctx, yytext, yyleng); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>\\u					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid code point escape (\\u{...} expected)"); return _CHAR_;}
 \\S					{prevRowPosition = rowPosition;rowPosition++; return _NOT_SPACE_;}
 \\D					{prevRowPosition = rowPosition;rowPosition++; return _NOT_DIGIT_;}
 \\w					{prevRowPosition = rowPosition;rowPosition++; return _WORD_;}
 \\W					{prevRowPosition = rowPosition;rowPosition++; return _NOT_WORD_;}
-{SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return verbatim?_CHAR_:yytext[0];}
-\$								{prevRowPosition = rowPosition;rowPosition++; yylval.character = '$'; return (!verbatim && ctx.readLength == ctx.length)?_LINE_END_:_CHAR_;	/* the anchor: only the last character */}
-\"								{rowPosition++; verbatim = !verbatim;}
-{Utf8Char}						{prevRowPosition = rowPosition;rowPosition++; yylval.character = decodeUtf8(yytext); return _CHAR_;}
-\\{Utf8Char}					{prevRowPosition = rowPosition;rowPosition++; yylval.character = decodeUtf8(yytext + 1); return _CHAR_;}
-\\?[\x80-\xFF][\x80-\xBF]*			{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid UTF-8"); return _CHAR_;}
-[^\\]|(\\.)						{prevRowPosition = rowPosition;rowPosition++; yylval.character = (yytext[0]=='\\')?yytext[1]:yytext[0]; return _CHAR_;}
+<CLASS>\]						{prevRowPosition = rowPosition;rowPosition++; BEGIN(INITIAL); return ']';}
+<CLASS>\"						{prevRowPosition = rowPosition;rowPosition++; yylval.character = '"'; return _CHAR_;}
+<INITIAL>\[						{prevRowPosition = rowPosition;rowPosition++; BEGIN(CLASS); return '[';}
+{SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return yytext[0];}
+\$								{prevRowPosition = rowPosition;rowPosition++; yylval.character = '$'; return (ctx.readLength == ctx.length)?_LINE_END_:_CHAR_;	/* the anchor: only the last character */}
+\"								{quoteRowPosition = rowPosition; rowPosition++; BEGIN(QUOTED);}
+<QUOTED>\"						{rowPosition++; BEGIN(INITIAL);}
+<QUOTED><<EOF>>					{addParsingErrorMessage(ctx, "Unterminated quoted string at row " + std::to_string(quoteRowPosition)); BEGIN(INITIAL); yyterminate();}
+<INITIAL,CLASS,QUOTED>{Utf8Char}				{prevRowPosition = rowPosition;rowPosition++; yylval.character = decodeUtf8(yytext); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>\\{Utf8Char}				{prevRowPosition = rowPosition;rowPosition++; yylval.character = decodeUtf8(yytext + 1); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>\\?[\x80-\xFF][\x80-\xBF]*	{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid UTF-8"); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>[^\\]|(\\.)				{prevRowPosition = rowPosition;rowPosition++; yylval.character = (yytext[0]=='\\')?yytext[1]:yytext[0]; return _CHAR_;}
 \{[a-zA-Z][a-zA-Z_\-]*\}		{prevRowPosition = rowPosition;rowPosition+=yyleng; ctx.macroName = yytext+1; ctx.macroName.pop_back(); return _MACRO_;}
 
 %%
 
 void initLexer()
 {
-	verbatim = false;
+	BEGIN(INITIAL);
 	prevRowPosition = 1;
 	rowPosition = 1;
+	quoteRowPosition = 1;
 }
 
 int getPreviousLexerPosition()

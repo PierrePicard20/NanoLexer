@@ -104,8 +104,8 @@ namespace NanoLexer
 		// True for a name of the form of the '_lexeme_N' generated names.
 		static bool isPositionalName(const std::string& name);
 
-		// Create a new expression associated with the current context. A verbatim expression means that no special character 
-		// will be interpreted (useful for example for regular expression describing operators).
+		// Create a new expression associated with the current context, that matches exactly the text 'expr', whatever it
+		// contains: no character is special, not even '\', '"', '{' or '$' (useful for example for operators).
 		Expression* addVerbatimExpression(const std::string& expr, const std::string& name="");
 
 		Expression* getExpression(const std::string& name);

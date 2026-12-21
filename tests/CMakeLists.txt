@@ -33,6 +33,7 @@ set (SRCS
 	SetAlgebraTestCase.cpp
 	InputDecodingTestCase.cpp
 	KeywordsTableTestCase.cpp
+	QuotedStringTestCase.cpp
 	)
 
 set (HEADERS
@@ -57,6 +58,7 @@ set (GEN_HEADERS
 	${GEN_DIR}/KwMixTableLexer.h
 	${GEN_DIR}/KwActionsLexer.h
 	${GEN_DIR}/KwActionsTableLexer.h
+	${GEN_DIR}/VerbatimLexer.h
 	)
 
 file(GLOB LEXER_SKELETONS ${CMAKE_SOURCE_DIR}/lexer_sk/cpp/*)
@@ -126,6 +128,7 @@ set (NL_LEXERS
 	NlDecodeTrailing
 	NlDecodeSkipOne
 	NlEofMember
+	NlQuotes
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

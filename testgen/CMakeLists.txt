@@ -13,6 +13,7 @@ set(SRCS
 	stateLexers.cpp
 	unicodeLexer.cpp
 	keywordLexers.cpp
+	verbatimLexer.cpp
 	)
 	
 set(HEADERS
