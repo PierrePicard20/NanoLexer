@@ -37,6 +37,7 @@ Decisions with the maintainer (2026-12-20):
 - The bare form `\p{Value}` takes only General_Category values (and the binary properties): a script must be written `\p{sc=Greek}` (Script) or `\p{scx=Greek}` (Script_Extensions), as in ECMAScript, and `\p{Greek}` is a parse error. Implementations disagree on the bare script form (Script in ICU and Java, Script_Extensions in Perl since 5.26) and UTS #18 does not settle it: refusing it leaves no guess to the author, and it can be relaxed later without breaking anyone, the reverse is not true.
 - The size of the generated code is handled by [07](07-large-sets-as-range-tables.md) (one interval table per large set and a binary search), done before this ticket.
 - Settled by [generator-errors 11](../../generator-errors/issues/11-quoted-strings-are-not-literal.md) (2026-12-21): between quotes, only character escapes are interpreted and the class escapes are a parse error, so `"\p{L}"` and `"\P{L}"` are a parse error too. The ticket stays `needs-triage`: it is still blocked by [07](07-large-sets-as-range-tables.md).
+- [07](07-large-sets-as-range-tables.md) resolved on 2026-12-21: large sets are interval tables searched by `_nl_inSet()` ([ADR 0006](../../../docs/adr/0006-large-sets-as-interval-tables.md)). This ticket is no longer blocked.
 
 ## Agent Brief
 

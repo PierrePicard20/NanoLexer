@@ -45,6 +45,24 @@ namespace RegularExpression
     };
     typedef std::map<int, GiveBack> GiveBacks;   // by lexeme id, for the rules r/s and r$ of a context
 
+    // A set of more intervals than this is a large set (ADR 0006). At this size, the inline condition is about as long as
+    // a call to the search plus the table.
+    constexpr size_t largeSetThreshold = 8;
+
+    // The large sets of a generated lexer, gathered over all its contexts as their code is emitted. Each distinct list of
+    // intervals is one table of the lexer, shared by every transition on it: on the set (a MultiInterval) and on its
+    // complement (a MultiAntiInterval excluding these intervals).
+    class LargeSets
+    {
+        std::map<std::vector<std::pair<int, int>>, int>   m_ids;        // intervals => table number
+        std::vector<const std::vector<std::pair<int, int>>*> m_tables;  // the intervals of each table, by number
+    public:
+        // The condition testing that varName is in the set, through its table; empty if the set is not large.
+        std::string condition(const Set* set, const std::string& varName);
+        // The members of the generated lexer: the tables and the search. Empty without a large set.
+        std::string toCpp() const;
+    };
+
     class LexerContext;
     class State;
     // What the code and the debug string of a state need to know about its context.
@@ -64,6 +82,7 @@ namespace RegularExpression
         bool    withState0 = false;         // a match ends with a goto _nl_state0
         bool    withNoread = false;         // a match ends with a goto _nl_state0_noread
         bool    withMatchStart = false;     // _nl_matchStart is needed
+        LargeSets*  largeSets = nullptr;    // the tables of the lexer's large sets; null: every set is tested inline
 
         // Code runs at _nl_state0, before the first character of a match. A match can then only start there: never with a
         // character already read (_nl_state0_noread), and a transition to s0 goes to _nl_state0_continue
@@ -149,7 +168,8 @@ namespace RegularExpression
 
         BaseLexerTreeNode *GetExprTree();
         std::string declareToCpp() const;
-        std::string bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode) const;
+        // The method of the context. Its large sets are added to 'largeSets', shared by the contexts of the lexer.
+        std::string bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode, LargeSets& largeSets) const;
         std::string getOnMatchCode();
         std::string getDebugString() const;
     };

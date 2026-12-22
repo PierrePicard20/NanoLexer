@@ -132,6 +132,81 @@ namespace RegularExpression
     }
 
     //////////////////////////////////////////////////////////////////////////
+    //  LargeSets
+
+    std::string LargeSets::condition(const Set* set, const std::string& varName)
+    {
+        // the intervals of the set, or the ones its complement excludes
+        const std::pmr::set<Interval>* intervals = nullptr;
+        bool inverse = false;
+        if (auto multiInterval = dynamic_cast<const MultiInterval*>(set))
+            intervals = &multiInterval->getIntervals();
+        else if (auto antiInterval = dynamic_cast<const MultiAntiInterval*>(set))
+        {
+            intervals = &antiInterval->getIntervals();
+            inverse = true;
+        }
+        if (!intervals || intervals->size() <= largeSetThreshold)
+            return "";
+        std::vector<std::pair<int, int>> bounds;
+        for (const auto& interval : *intervals)
+            bounds.emplace_back((int)interval.getMin(), (int)interval.getMax());
+        auto [iter, added] = m_ids.emplace(std::move(bounds), (int)m_tables.size());
+        if (added)
+            m_tables.push_back(&iter->first);
+        return std::string(inverse ? "!" : "") + "_nl_inSet(_nl_set" + std::to_string(iter->second) + ", " + varName + ")";
+    }
+
+    std::string LargeSets::toCpp() const
+    {
+        if (m_tables.empty())
+            return "";
+        constexpr int perLine = 8;
+        std::ostringstream scode;
+        scode << R"(
+
+        // Large sets (more than )" << largeSetThreshold << R"( intervals): each one is the table of its intervals of code points, in
+        // increasing order, shared by every transition on the set or on its complement.
+        struct _nl_Interval
+        {
+            int first;
+            int last;
+        };
+)";
+        for (size_t t = 0; t < m_tables.size(); t++)
+        {
+            const auto& intervals = *m_tables[t];
+            scode << "        static constexpr _nl_Interval _nl_set" << t << "[] = {";
+            for (size_t i = 0; i < intervals.size(); i++)
+            {
+                scode << ((i % perLine) ? " " : "\n            ") << "{" << char2stringExpr((CHARSET_TYPE)intervals[i].first) << ", "
+                      << char2stringExpr((CHARSET_TYPE)intervals[i].second) << "}" << ((i + 1 < intervals.size()) ? "," : "");
+            }
+            scode << "\n        };\n";
+        }
+        scode << R"(
+        // True when c is in the table: a binary search. A value out of 0-0x10FFFF is in no table.
+        template <std::size_t _nl_N>
+        static constexpr bool _nl_inSet(const _nl_Interval (&_nl_set)[_nl_N], int _nl_c)
+        {
+            std::size_t _nl_low = 0;
+            std::size_t _nl_high = _nl_N;  // the intervals before _nl_low end before c, those from _nl_high start after it
+            while (_nl_low < _nl_high)
+            {
+                std::size_t _nl_mid = _nl_low + (_nl_high - _nl_low) / 2;
+                if (_nl_c < _nl_set[_nl_mid].first)
+                    _nl_high = _nl_mid;
+                else if (_nl_c > _nl_set[_nl_mid].last)
+                    _nl_low = _nl_mid + 1;
+                else
+                    return true;
+            }
+            return false;
+        })";
+        return scode.str();
+    }
+
+    //////////////////////////////////////////////////////////////////////////
     //  GiveBack
 
     std::optional<GiveBack> GiveBack::of(const BaseLexerTreeNode& r, const BaseLexerTreeNode& s)
@@ -462,7 +537,11 @@ namespace RegularExpression
                 INDENT;
                 auto withCondition = set != WholeSet::get();
                 if (withCondition)
-                    scode << "if (" << set->toCpp("_nl_c", false) << ") ";
+                {
+                    // a large set is tested by a search in its table, emitted once for the lexer
+                    auto condition = ctx.largeSets ? ctx.largeSets->condition(set, "_nl_c") : std::string();
+                    scode << "if (" << (condition.empty() ? set->toCpp("_nl_c", false) : condition) << ") ";
+                }
                 printTarget(nextState, withCondition);
                 otherSetCount++;
             }
@@ -895,7 +974,7 @@ namespace RegularExpression
         return scode.str();
     }
 
-    std::string LexerContext::bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode) const
+    std::string LexerContext::bodyToCpp(const std::string& onFailure, const std::map<int, std::string>& id2OnMatchCode, LargeSets& largeSets) const
     {
         std::ostringstream scode;
         int indent = 2;
@@ -904,6 +983,7 @@ namespace RegularExpression
 
         EmissionContext ctx{ m_isMain, m_pops, m_mapPush, m_giveBacks, id2OnMatchCode, m_testsLineStart, m_plainStart };
         ctx.withOnFailure = !onFailure.empty();
+        ctx.largeSets = &largeSets;
         // a rule r/s where only r has a fixed length needs the beginning of its match: in the main context, the one of
         // the lexeme
         ctx.withMatchStart = !isMainContext && std::any_of(m_giveBacks.begin(), m_giveBacks.end(), [](const auto& pair) { return pair.second.kind == GiveBack::Kind::keep; });

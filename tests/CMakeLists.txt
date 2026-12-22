@@ -34,6 +34,7 @@ set (SRCS
 	InputDecodingTestCase.cpp
 	KeywordsTableTestCase.cpp
 	QuotedStringTestCase.cpp
+	LargeSetTestCase.cpp
 	)
 
 set (HEADERS
@@ -129,6 +130,9 @@ set (NL_LEXERS
 	NlDecodeSkipOne
 	NlEofMember
 	NlQuotes
+	NlLargeSet
+	NlLargeSetContexts
+	NlSmallSet
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
@@ -146,7 +150,7 @@ add_executable(tests ${SRCS} ${HEADERS} ${GEN_HEADERS} ${NL_HEADERS})
 target_include_directories(tests PRIVATE ${GEN_DIR})
 # the nanolex CLI tests run the executable
 add_dependencies(tests nanolex)
-target_compile_definitions(tests PRIVATE NANOLEX_EXE="$<TARGET_FILE:nanolex>" NL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/nl")
+target_compile_definitions(tests PRIVATE NANOLEX_EXE="$<TARGET_FILE:nanolex>" NL_DIR="${CMAKE_CURRENT_SOURCE_DIR}/nl" GEN_DIR="${GEN_DIR}")
 target_compile_features(tests PRIVATE cxx_std_20)
 target_link_libraries(tests NanoLexer nanolex_reader GTest::gtest_main)
 add_test(NAME tests

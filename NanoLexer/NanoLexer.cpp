@@ -601,6 +601,8 @@ namespace NanoLexer
 			onMatch << "                    break;" << std::endl;	// the lexeme is ignored
 
 		std::map<int, std::string>	id2OnMatchCode;
+		// the tables of the large sets, shared by all the contexts
+		RegularExpression::LargeSets largeSets;
 		id = 1;
 		for (auto& context : contextsData)
 		{
@@ -629,7 +631,7 @@ namespace NanoLexer
 			declarations += currentContext->declareToCpp();
 			auto iterFailure = contextName2contextFailure.find(currentContextName);
 			std::string contextFailure = (iterFailure != contextName2contextFailure.end()) ? iterFailure->second: "";
-			source += currentContext->bodyToCpp(contextFailure, id2OnMatchCode);
+			source += currentContext->bodyToCpp(contextFailure, id2OnMatchCode, largeSets);
 			// once its pushed contexts are known: the dump shows them
 			debugString += currentContext->getDebugString();
 			// each keyword table follows the states of the main context: host id, then each keyword text and its id
@@ -668,6 +670,8 @@ namespace NanoLexer
 		variables.emplace_back("$(KeywordIncludes)", keywordTables.empty() ? "" : "\n#include <functional>\n#include <unordered_map>");
 		variables.emplace_back("$(KeywordLookup)", keywordTables.empty() ? "" : "\n                    _nl_findKeyword();");
 		variables.emplace_back("$(KeywordTables)", keywordTables.empty() ? "" : keywordTablesCode(hostCases, tableEntries));
+		// nothing without a large set: the header is the same as before tables existed
+		variables.emplace_back("$(LargeSets)", largeSets.toCpp());
 		variables.emplace_back("$(PublicMembers)", publicMembers);
 		variables.emplace_back("$(ProtectedMembers)", protectedMembers);
 		variables.emplace_back("$(PrivateMembers)", privateMembers);

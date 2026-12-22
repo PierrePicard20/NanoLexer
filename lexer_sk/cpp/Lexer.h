@@ -506,7 +506,7 @@ $(PrivateMembers)
         {
             _nl_accepted = l;
             _nl_saved = current;
-        }$(KeywordTables)
+        }$(KeywordTables)$(LargeSets)
 
     public:
 $(Members)

@@ -54,6 +54,8 @@ _Avoid_: reserved word
 **Character**: one value read by the rules: a Unicode code point decoded from the input, or one element of the input when the lexer reads code units. A character may cover several positions: a UTF-8 sequence, a UTF-16 surrogate pair, a line end read as `\n`. An element of the input that is not part of valid encoded text is still one character.
 _Avoid_: char (for an element of the input string)
 
+**Large set**: a character set of a transition with more intervals than a threshold (8). The generated lexer holds it once, as a table of its intervals that every transition on the set, or on its complement, searches; a smaller set is an inline condition in each transition.
+
 **Position**: one element (code unit) of the input string. The match string and the match length are counted in positions, and so is the argument of `less(n)`; `get()` and `unget()` move by characters.
 
 **Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose, with an option of its constructor, other line ends that it reads as a single `\n`, for all the rules: `\r\n`, a `\r` not followed by `\n`, NEL (U+0085), LS and PS (U+2028, U+2029), VT and FF (U+000B, U+000C). A character not chosen is an ordinary character for `.`, `^` and `$`.

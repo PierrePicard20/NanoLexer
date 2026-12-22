@@ -164,6 +164,8 @@ catch (const NanoLexerException& e)
     // [...]
 ```
 
+A set of more than 8 intervals (typically a Unicode set) is not written out in each transition: the lexer holds it once, as a table of its intervals, and each transition on it, or on its complement `[^...]`, is one binary search, `if (_nl_inSet(_nl_set0, _nl_c))` (see [ADR 0006](docs/adr/0006-large-sets-as-interval-tables.md)).
+
 ### Using the generated lexer
 
 Once `ArithmeticLexer.h` is generated, include it directly — no library linkage required:
