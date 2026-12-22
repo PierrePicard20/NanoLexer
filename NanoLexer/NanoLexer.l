@@ -1,6 +1,8 @@
 %{
 #include "shared.h"
 #include "tokens.h"
+#include "UnicodeProperties.h"
+#include <cstring>
 
 // the parser is pure: the scanner, which keeps its own global state, hands the token values to it
 #define YY_DECL int yylex(YYSTYPE* yylval_param, ParseContext& ctx)
@@ -34,11 +36,37 @@ static int scanError(ParseContext& ctx, const std::string& msg)
 	return 0xFFFD;
 }
 
-// A class escape (\d, \w, \s and their complements) between quotes, where it has no meaning: an error.
+// A \p or \P that is not followed by a name between braces: 'text' is "\p", "\p{ }", or "\p{name" without its '}'.
+static const RegularExpression::Set* propertySyntaxError(ParseContext& ctx, const char* text)
+{
+	const std::string escape(text, 2);
+	if (text[2] == '{' && !strchr(text, '}'))
+		scanError(ctx, "Unterminated Unicode property class ('}' expected after '" + escape + "{')");
+	else
+		scanError(ctx, "Invalid Unicode property class (" + escape + "{...} expected)");
+	return RegularExpression::EmptySet::get();
+}
+
+// A class escape (\d, \w, \s, \p{...} and their complements) between quotes, where it has no meaning: an error.
 static int classEscapeError(ParseContext& ctx, const char* text)
 {
 	const std::string escape(text);
 	return scanError(ctx, "Class escape '" + escape + "' between quotes (write '\\" + escape + "' for the text, or move the class out of the quotes)");
+}
+
+// The set of a Unicode property class \p{...} or \P{...}; after an error, a set that matches nothing.
+static const RegularExpression::Set* propertyClassOf(ParseContext& ctx, const char* text, int length)
+{
+	const std::string name(text + 3, length - 4);	// between the braces
+	if (name.find_first_not_of(" \t\n\v\f\r") == std::string::npos)
+		return propertySyntaxError(ctx, text);
+	auto [set, error] = RegularExpression::findUnicodeProperty(name, ctx.arena);
+	if (!set)
+	{
+		scanError(ctx, error);
+		return RegularExpression::EmptySet::get();
+	}
+	return (text[1] == 'P') ? set->reverse(ctx.arena) : set;
 }
 
 // The value of a hex digit.
@@ -114,7 +142,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 \[:print:\]			{prevRowPosition = rowPosition;rowPosition++; return _PRINT_;}
 \[:graph:\]			{prevRowPosition = rowPosition;rowPosition++; return _GRAPH_;}
 \[:punct:\]			{prevRowPosition = rowPosition;rowPosition++; return _PUNCT_;}
-<QUOTED>\\[dswDSW]	{prevRowPosition = rowPosition;rowPosition++; yylval.character = classEscapeError(ctx, yytext); return _CHAR_;}
+<QUOTED>\\([dswDSW]|[pP](\{[^{}"\\]*\}?)?)	{prevRowPosition = rowPosition;rowPosition++; yylval.character = classEscapeError(ctx, yytext); return _CHAR_;}
 \\x						{prevRowPosition = rowPosition;rowPosition++; return _PREFIX_;}
 <QUOTED>\\x[0-9a-fA-F]{2}		{prevRowPosition = rowPosition;rowPosition++; yylval.character = hexValueOf(yytext + 2); return _CHAR_;	/* a digit between quotes is a character: \xHH is one token */}
 <QUOTED>\\x					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid hexadecimal escape (\\xHH expected)"); return _CHAR_;}
@@ -124,6 +152,8 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 \\D					{prevRowPosition = rowPosition;rowPosition++; return _NOT_DIGIT_;}
 \\w					{prevRowPosition = rowPosition;rowPosition++; return _WORD_;}
 \\W					{prevRowPosition = rowPosition;rowPosition++; return _NOT_WORD_;}
+\\[pP]\{[^{}]*\}		{prevRowPosition = rowPosition;rowPosition++; yylval.set = propertyClassOf(ctx, yytext, yyleng); return _PROPERTY_;}
+\\[pP](\{[^{}\]]*)?		{prevRowPosition = rowPosition;rowPosition++; yylval.set = propertySyntaxError(ctx, yytext); return _PROPERTY_;	/* bare, or unterminated */}
 <CLASS>\]						{prevRowPosition = rowPosition;rowPosition++; BEGIN(INITIAL); return ']';}
 <CLASS>\"						{prevRowPosition = rowPosition;rowPosition++; yylval.character = '"'; return _CHAR_;}
 <INITIAL>\[						{prevRowPosition = rowPosition;rowPosition++; BEGIN(CLASS); return '[';}

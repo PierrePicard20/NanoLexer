@@ -35,6 +35,7 @@ set (SRCS
 	KeywordsTableTestCase.cpp
 	QuotedStringTestCase.cpp
 	LargeSetTestCase.cpp
+	UnicodePropertyTestCase.cpp
 	)
 
 set (HEADERS
@@ -59,6 +60,8 @@ set (GEN_HEADERS
 	${GEN_DIR}/KwMixTableLexer.h
 	${GEN_DIR}/KwActionsLexer.h
 	${GEN_DIR}/KwActionsTableLexer.h
+	${GEN_DIR}/KwUnicodeLexer.h
+	${GEN_DIR}/KwUnicodeTableLexer.h
 	${GEN_DIR}/VerbatimLexer.h
 	)
 
@@ -133,6 +136,7 @@ set (NL_LEXERS
 	NlLargeSet
 	NlLargeSetContexts
 	NlSmallSet
+	NlUnicodeIdentifier
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

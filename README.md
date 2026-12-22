@@ -481,7 +481,7 @@ catch (const NanoLexerException& e)
 | `x{4}`          | Exactly four `x`'s |
 | `{name}`        | Expansion of the macro `name` |
 | `"text"`        | The text `text`: only `"` and the escapes are special (see below) |
-| `\X`            | If `X` is `a b f n r t v`: ANSI-C escape. Otherwise: literal `X` (used to escape operators such as `*`) |
+| `\X`            | If `X` is `a b f n r t v`: ANSI-C escape. If `X` is one of `d D s S w W p P u x`: see below. Otherwise: literal `X` (used to escape operators such as `*`) |
 | `\0`            | Null character (ASCII 0) |
 | `\267`          | Character with octal value 267 |
 | `\x3d`          | Character with hexadecimal value `3d`: exactly two hex digits |
@@ -506,17 +506,18 @@ catch (const NanoLexerException& e)
 | `\w`, `\W`      | A word character `[0-9A-Za-z_]`; any character but a word character |
 | `\d`, `\D`      | A digit `[0-9]`; any character but a digit |
 | `\s`, `\S`      | A space `[\t\n\v\f\r ]`; any character but a space |
+| `\p{Lu}`, `\P{Lu}` | A character with a Unicode property; any character without it (see [Unicode properties](#unicode-properties)) |
 
 Between double quotes, every character stands for itself: `"a*"` is `a` followed by `*`, `"{L}"` is the three characters `{L}` (not the macro `L`), `"[:digit:]"` is the nine characters `[:digit:]`, `"$"` and `"^"` are the characters `$` and `^`. Only two characters are special there:
 
 - `"` ends the string. A quote left open at the end of the expression is an error.
-- `\` starts an escape. The character escapes keep their meaning: `\n`, `\t`, `\v`, `\b`, `\r`, `\f`, `\a`, `\x3d`, `\u{...}` / `\x{...}`, `\"` (the character `"`), `\\` (the character `\`), and `\X` for any other `X` is `X`. The class escapes `\d`, `\w`, `\s`, `\D`, `\W`, `\S` are an error between quotes: write `"\\d"` for the text `\d`, or move the class out of the quotes.
+- `\` starts an escape. The character escapes keep their meaning: `\n`, `\t`, `\v`, `\b`, `\r`, `\f`, `\a`, `\x3d`, `\u{...}` / `\x{...}`, `\"` (the character `"`), `\\` (the character `\`), and `\X` for any other `X` is `X`. The class escapes `\d`, `\w`, `\s`, `\D`, `\W`, `\S`, `\p{...}`, `\P{...}` are an error between quotes: write `"\\d"` for the text `\d`, or move the class out of the quotes.
 
 Inside brackets, `"` is an ordinary character: `["]` matches `"`, `[a"b]` matches `a`, `"` or `b`. `addVerbatimExpression(text)` matches exactly `text`, whatever it contains.
 
 > Earlier versions interpreted more between quotes: `"\d"` was a digit, `"{name}"` expanded the macro, `"[:digit:]"` was a digit, an unterminated quote was accepted, and `addVerbatimExpression()` did not escape its argument (`addVerbatimExpression("\\d")` matched a digit). Such rules now match the text, or are reported as errors.
 
-The classes are ASCII only, also in a lexer over code points: `\d` is `[0-9]` and does not match `٣` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)). Their negations (`\W`, `\D`, `\S`, and `[^...]`) include every code point outside them.
+The predefined classes (all those above but `\p{...}` and `\P{...}`) are ASCII only, also in a lexer over code points: `\d` is `[0-9]` and does not match `٣` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)). Their negations (`\W`, `\D`, `\S`, and `[^...]`) include every code point outside them.
 
 The classes can also appear inside a character set, mixed with characters and intervals. A negated class stands there for the same characters as outside it: `[a\W]` is `a` or any character but a word character, `[^\W]` is `\w`, and `[^\Wa]` is a word character other than `a`.
 
@@ -623,6 +624,41 @@ Each is one character for the rules, `get()` and `unget()`. `getMatchString()` a
 - A byte order mark (U+FEFF) is an ordinary character: the lexer does not skip it. Remove it before lexing, or write a rule for it.
 - The generator does not know the string type the lexer will be used with: it does not warn about a rule that a type cannot match (a code point above U+00FF with `codeUnits` on a `std::string`).
 
+#### Unicode properties
+
+`\p{...}` matches the code points that have a Unicode property, `\P{...}` all the others (from 0 to 10FFFF). Language specifications define their identifiers this way:
+
+```
+\p{XID_Start}\p{XID_Continue}*            %name identifier
+[\p{L}\p{Nl}_][\p{L}\p{Nl}\p{Mn}\p{Mc}\p{Nd}\p{Pc}\p{Cf}]*     %name csharpIdentifier
+[\p{sc=Greek}\p{sc=Common}]+              %name greekText
+```
+
+| Syntax | Property |
+|---|---|
+| `\p{Lu}`, `\p{gc=Lu}`, `\p{General_Category=Uppercase_Letter}` | A General_Category value, or a grouping: `L`, `LC` (`Lu`, `Ll`, `Lt`), `M`, `N`, `P`, `S`, `Z`, `C` |
+| `\p{sc=Greek}`, `\p{Script=Greek}` | Script |
+| `\p{scx=Greek}`, `\p{Script_Extensions=Greek}` | Script_Extensions: the characters used with that script, even shared with others |
+| `\p{Alphabetic}`, `\p{Uppercase}`, `\p{Lowercase}`, `\p{White_Space}`, `\p{Noncharacter_Code_Point}`, `\p{Default_Ignorable_Code_Point}`, `\p{ID_Start}`, `\p{ID_Continue}`, `\p{XID_Start}`, `\p{XID_Continue}` | Binary properties |
+| `\p{Any}`, `\p{ASCII}`, `\p{Assigned}` | Every code point; U+0000 to U+007F; `\P{Cn}` |
+
+- The data is that of **Unicode 18.0.0**. It is in the generator: a generated lexer holds only the sets its rules use, and keeps them whatever the version of the generator that is installed later.
+- Names and values are those of `PropertyAliases.txt` and `PropertyValueAliases.txt` of the Unicode Character Database, with all their aliases. Case, spaces, `-` and `_` are ignored: `\p{Lu}`, `\p{uppercase letter}` and `\p{Uppercase_Letter}` are the same.
+- In a description file (`.nl`), where a pattern ends at the first blank, a blank between the braces does not end it, as inside quotes or brackets: `\p{uppercase letter}+  %name upper`.
+- Both forms can be used in macros, and inside brackets with other characters: `[\p{L}\p{Nd}_]`, `[^\p{L}]`.
+- A script always needs its property: `\p{Greek}` is an error, since other tools disagree on its meaning (Script or Script_Extensions). Beware that `\p{sc}` alone is valid: it is the General_Category value `Sc` (Currency_Symbol).
+- An unknown or unsupported property (`Block`, `Age`, ...), an unknown value, a value given to a binary property, and `\p` without braces are errors.
+- The predefined classes stay ASCII: `\d` is `[0-9]`, not `\p{Nd}` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)).
+- Before a Unicode identifier rule, many keywords make a large automaton: [`%keywords_table`](#keywords-in-a-table-keywords_table) shortens the lexer.
+
+Conformance to [UTS #18](https://www.unicode.org/reports/tr18/): RL1.2 (Properties), with the POSIX-compatible variant of RL1.2a (Compatibility Properties).
+
+The tables are in `NanoLexer/UnicodeData.cpp`, generated by a Python 3 script that downloads the Unicode Character Database, or reads it from a directory with `--ucd DIR`:
+
+```bash
+python tools/generateUnicodeData.py 18.0.0
+```
+
 ---
 
 ## Future developments
@@ -633,7 +669,6 @@ Each is one character for the rules, `get()` and `unget()`. `getMatchString()` a
 - Source code generation improvements
 - Refactoring of legacy code
 - Additional regular expression patterns
-- Unicode property classes (`\p{L}`)
 
 ---
 

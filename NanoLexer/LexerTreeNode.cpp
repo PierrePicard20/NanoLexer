@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <iterator>
 #include <limits>
 #include <string>
 #include <vector>
@@ -1073,6 +1074,18 @@ namespace RegularExpression
             return result;
         }
 
+        // adds 'i' to sorted, disjoint and not adjacent intervals, merging it with those it overlaps or touches: at most
+        // the one before its place, and the following ones
+        void insertMerged(std::pmr::set<Interval>& intervals, Interval i)
+        {
+            auto iter = intervals.lower_bound(i);
+            if (iter != intervals.begin() && std::prev(iter)->mergeWith(i, i))
+                iter = intervals.erase(std::prev(iter));
+            while (iter != intervals.end() && iter->mergeWith(i, i))
+                iter = intervals.erase(iter);
+            intervals.insert(iter, i);
+        }
+
         bool isWhole(const Members& members)
         {
             return members.size() == 1 && members[0].getMin() == 0 && members[0].getMax() == MAX_CHAR;
@@ -1408,17 +1421,7 @@ namespace RegularExpression
 
     void MultiInterval::addInterval(const Interval &i)
     {
-        for (auto iter=m_intervals.begin();iter!=m_intervals.end();iter++)
-        {
-            Interval merged(0, 0);
-            if (iter->mergeWith(i, merged))
-            {
-                m_intervals.erase(iter);
-                addInterval(merged);
-                return;
-            }
-        }
-        m_intervals.insert(i);
+        insertMerged(m_intervals, i);
     }
 
 	void MultiInterval::addInterval(const std::pmr::set<Interval>& i)
@@ -1530,17 +1533,7 @@ namespace RegularExpression
 
     void MultiAntiInterval::addInterval(const Interval &i)
     {
-        for (auto iter = m_intervals.begin(); iter != m_intervals.end();iter++)
-        {
-            Interval merged(0, 0);
-            if (iter->mergeWith(i, merged))
-            {
-                m_intervals.erase(iter);
-                addInterval(merged);
-                return;
-            }
-        }
-        m_intervals.insert(i);
+        insertMerged(m_intervals, i);
     }
 
     MultiInterval* MultiAntiInterval::toMultiInterval(Arena& arena) const

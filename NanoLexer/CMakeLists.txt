@@ -11,6 +11,8 @@ set(SRCS
 	LexerBuilder.cpp
 	LexerTreeNode.cpp
 	NanoLexer.cpp
+	UnicodeData.cpp
+	UnicodeProperties.cpp
 	${CMAKE_CURRENT_BINARY_DIR}/NanoLexerParser.cpp
 	${CMAKE_CURRENT_BINARY_DIR}/NanoLexerLexer.cpp
 	)
@@ -21,6 +23,8 @@ set (HEADERS
 	LexerTreeNode.h
 	../include/NanoLexer.h
 	shared.h
+	UnicodeData.h
+	UnicodeProperties.h
 	unistd.h
 	${CMAKE_CURRENT_BINARY_DIR}/tokens.h
 	)

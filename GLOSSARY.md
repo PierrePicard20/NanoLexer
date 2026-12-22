@@ -47,6 +47,11 @@ _Avoid_: reserved word
 
 **Quoted string**: text between double quotes in a regular expression (`"/*"`): every character stands for itself, except the character escapes (`\n`, `\"`, `\\`, `\u{...}`, ...), which keep their meaning; a macro reference or a POSIX class there is text, a class escape (`\d`) is an error. A **verbatim expression** (`addVerbatimExpression()`) is a rule whose whole expression is a text, matched exactly.
 
+**Predefined class**: a named character set with an ASCII definition, whatever the input: `\d`, `\w`, `\s`, their complements and the POSIX classes (`[:alpha:]`).
+
+**Unicode property class**: the character set `\p{...}` of the code points that have a property of the Unicode Character Database (`\p{Lu}`, `\p{sc=Greek}`, `\p{XID_Start}`), or its complement `\P{...}`. Unlike a predefined class, it is not limited to ASCII, and its content depends on the Unicode version of the lexer generator.
+_Avoid_: Unicode category (only one of the properties)
+
 **Trailing context**: the part `s` of a rule `r/s`: text that must follow `r` for the rule to match, but that is not part of the lexeme and is read again by the next match. Unrelated to a *context*, which is a set of rules.
 
 **Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.

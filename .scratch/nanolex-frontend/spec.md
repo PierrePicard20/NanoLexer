@@ -56,7 +56,7 @@ Newline     \n|(\r\n)
 8. As a lexer author, I want to declare macros with `Name regex` lines in the definitions section, so that I can reuse sub-expressions as `{Name}` in rules, as in Lex.
 9. As a lexer author, I want the content of `%{ ... %}` blocks in the definitions section copied verbatim before the lexer class, outside its namespace, so that I can include headers and declare my token type.
 10. As a lexer author, I want to write regular expressions without C++ string escaping, so that rules are readable.
-11. As a lexer author, I want a rule's pattern to end at the first unquoted, unescaped blank, as in Lex, so that I can follow it with a command and an action.
+11. As a lexer author, I want a rule's pattern to end at the first blank that is not quoted, escaped, inside brackets or between the braces of `\p{...}`, as in Lex, so that I can follow it with a command and an action.
 12. As a lexer author, I want to write literal patterns in double quotes (`"+"`, `"/*"`), so that operators need no escaping.
 13. As a lexer author, I want to attach an action `{ ... }` to a rule, possibly spanning several lines, so that I can run arbitrary C++ when it matches.
 14. As a lexer author, I want braces inside strings, character literals and comments of an action to be ignored when finding the end of the action, so that any valid C++ can appear in it.
@@ -128,7 +128,7 @@ A main-context rule may name its lexeme with `%name X` between the pattern and t
 
 **Description-file lexical rules (as in Lex)**
 
-- A pattern starts at column 0 and ends at the first blank that is not quoted or escaped.
+- A pattern starts at column 0 and ends at the first blank that is not quoted, escaped, inside brackets (`[ \t]`) or between the braces of a Unicode property class (`\p{uppercase letter}`, `\P{gc = Lu}`). When these braces are not closed, the pattern goes up to the action, or else to the end of the line, and the error is that of the unterminated class.
 - An action is `{ ... }`, may span lines; brace counting ignores braces inside C++ string literals, character literals and comments.
 - `%`-directives start at column 0.
 - Lex's `|` action ("same action as next rule") is not supported.

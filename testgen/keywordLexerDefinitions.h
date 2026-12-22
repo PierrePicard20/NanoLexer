@@ -1,6 +1,8 @@
 #ifndef KEYWORD_LEXER_DEFINITIONS_H
 #define KEYWORD_LEXER_DEFINITIONS_H
 #include "../include/NanoLexer.h"
+#include <string>
+#include <vector>
 
 // The rules of the keyword lexers, shared by testgen (which generates each one with and without keyword tables) and
 // by the tests (which check, on the same rules, which keywords are folded).
@@ -45,6 +47,20 @@ namespace KeywordLexers
             ->addOnMatchCode("log += \"id;\"; return getAcceptedLexeme();");
         lexGen.addExpression("[ !]+", "blank")
             ->addOnMatchCode("");
+    }
+
+    inline const std::vector<std::string> unicodeKeywords = {
+        "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
+        "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
+        "new", "null", "return", "super", "switch", "this", "throw", "true", "try", "while" };
+
+    // Keywords before an identifier rule on Unicode properties.
+    inline void defineKwUnicode(NanoLexer::LexerGenerator& lexGen)
+    {
+        for (const auto& keyword : unicodeKeywords)
+            lexGen.addExpression(keyword);
+        lexGen.addExpression("\\p{XID_Start}\\p{XID_Continue}*", "id");
+        lexGen.addExpression("\\p{White_Space}+", "blank");
     }
 }
 

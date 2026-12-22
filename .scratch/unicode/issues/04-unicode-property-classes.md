@@ -1,6 +1,6 @@
 # Rules cannot name Unicode property classes
 
-Status: needs-triage
+Status: resolved
 Category: enhancement
 Related: [01](01-code-points-beyond-latin1.md) (resolved), [keywords-table 01](../../keywords-table/issues/01-fold-keywords-into-host-rule.md) (resolved)
 Blocked by: 07, [generator-errors 11](../../generator-errors/issues/11-quoted-strings-are-not-literal.md)
@@ -64,18 +64,41 @@ Rules name code points (`\u{...}`, `\x{...}`, UTF-8 text) and ranges of them; th
 - The `nanolex` `DescriptionReader`: only if it handles `{name}` itself before the parser sees the expression.
 
 **Acceptance criteria:**
-- [ ] DFA-structure tests (`getDebugString()`): `\p{Lu}` on a few known intervals is not practical to write out whole, so use small properties or check membership: at least a small property (e.g. `\p{White_Space}` or `\p{Noncharacter_Code_Point}`) compared to its exact expected dump, its `\P{...}` complement, and a property combined with ASCII characters in brackets (`[\p{White_Space}_a]`).
-- [ ] Unit tests of the lookup: loose matching (`\p{Lu}`, `\p{uppercase letter}`, `\p{Uppercase_Letter}`, `\p{gc=lu}`, `\p{General-Category = Lu}` give the same set); groupings (`\p{L}` is the union of `Lu`, `Ll`, `Lt`, `Lm`, `Lo`; `\p{LC}` of `Lu`, `Ll`, `Lt`); `Any`, `ASCII`, `Assigned`; `\p{sc=Greek}` vs `\p{scx=Greek}` on a code point with Greek in its extensions only (e.g. U+0342, `sc=Inherited`); `\p{Greek}` is an error; a few known members and non-members of each supported property, including supplementary-plane code points.
-- [ ] Each error listed above is a parse error with a message, tested through the library and through one `nanolex` description.
-- [ ] `"\p{L}"`, `"\P{L}"` and `"\p"` are parse errors; `addVerbatimExpression("\\p{L}")` matches the text `\p{L}`.
-- [ ] A generated `std::u32string` lexer (and the same rules through `std::string` UTF-8 input) with an identifier rule `\p{XID_Start}\p{XID_Continue}*` lexes identifiers in several scripts (Latin with accents, Greek, CJK, a supplementary-plane letter) and rejects a non-start character (a digit, U+00B7 MIDDLE DOT at the start).
-- [ ] A generated lexer with about 30 keywords and the host rule `\p{XID_Start}\p{XID_Continue}*`, generated twice, with and without keyword tables (`%keywords_table` / `setKeywordsTable()`): both give the same lexemes on the same input; the size of both generated headers is recorded in this issue.
-- [ ] The script regenerates the committed source byte for byte from the same Unicode version; the version is stated in the README and the generated source.
-- [ ] The size of the generated data source and of the compiled library before/after is recorded in this issue.
-- [ ] `ArenaLeakTestCase` and all tests pass (`ctest`), Debug and Release.
+- [x] DFA-structure tests (`getDebugString()`): `\p{Lu}` on a few known intervals is not practical to write out whole, so use small properties or check membership: at least a small property (e.g. `\p{White_Space}` or `\p{Noncharacter_Code_Point}`) compared to its exact expected dump, its `\P{...}` complement, and a property combined with ASCII characters in brackets (`[\p{White_Space}_a]`).
+- [x] Unit tests of the lookup: loose matching (`\p{Lu}`, `\p{uppercase letter}`, `\p{Uppercase_Letter}`, `\p{gc=lu}`, `\p{General-Category = Lu}` give the same set); groupings (`\p{L}` is the union of `Lu`, `Ll`, `Lt`, `Lm`, `Lo`; `\p{LC}` of `Lu`, `Ll`, `Lt`); `Any`, `ASCII`, `Assigned`; `\p{sc=Greek}` vs `\p{scx=Greek}` on a code point with Greek in its extensions only (e.g. U+0342, `sc=Inherited`); `\p{Greek}` is an error; a few known members and non-members of each supported property, including supplementary-plane code points.
+- [x] Each error listed above is a parse error with a message, tested through the library and through one `nanolex` description.
+- [x] `"\p{L}"`, `"\P{L}"` and `"\p"` are parse errors; `addVerbatimExpression("\\p{L}")` matches the text `\p{L}`.
+- [x] A generated `std::u32string` lexer (and the same rules through `std::string` UTF-8 input) with an identifier rule `\p{XID_Start}\p{XID_Continue}*` lexes identifiers in several scripts (Latin with accents, Greek, CJK, a supplementary-plane letter) and rejects a non-start character (a digit, U+00B7 MIDDLE DOT at the start).
+- [x] A generated lexer with about 30 keywords and the host rule `\p{XID_Start}\p{XID_Continue}*`, generated twice, with and without keyword tables (`%keywords_table` / `setKeywordsTable()`): both give the same lexemes on the same input; the size of both generated headers is recorded in this issue.
+- [x] The script regenerates the committed source byte for byte from the same Unicode version; the version is stated in the README and the generated source.
+- [x] The size of the generated data source and of the compiled library before/after is recorded in this issue.
+- [x] `ArenaLeakTestCase` and all tests pass (`ctest`), Debug and Release.
 
 **Out of scope:**
 - Block, Age and the other properties of UTS #18 RL2.7; properties of strings (`\p{RGI_Emoji}`); wildcards in values (RL2.6).
 - Changing the predefined classes (ADR 0004).
 - Set difference and intersection ([05](05-set-difference-and-intersection.md)), case-insensitive rules ([06](06-case-insensitive-rules.md)).
 - The emission of large sets (done in [07](07-large-sets-as-range-tables.md)).
+
+## Implementation notes (2026-12-22)
+
+Unicode 18.0.0. `tools/generateUnicodeData.py` writes `NanoLexer/UnicodeData.cpp`; `findUnicodeProperty()` (`NanoLexer/UnicodeProperties.{h,cpp}`) builds the set in the generator's arena. The scanner calls it and hands the set, not the text, to the parser (token `_PROPERTY_`), so that errors carry the position of the token.
+
+Sizes:
+
+| | Before | After |
+|---|---|---|
+| `NanoLexer.lib`, Release | 7,926,912 bytes | 8,381,858 bytes |
+| `NanoLexer.lib`, Debug | 16,648,836 bytes | 17,396,130 bytes |
+| `UnicodeData.cpp` | - | 240,736 bytes, 12,346 intervals (99 KB of data) |
+
+| 30 keywords and `\p{XID_Start}\p{XID_Continue}*` | Size | Lines |
+|---|---|---|
+| `KwUnicodeLexer.h`, without keyword tables | 95,962 bytes | 1,856 |
+| `KwUnicodeTableLexer.h`, with them | 61,075 bytes | 938 |
+
+- `sc` and `scx` share an array when a script has the same set in both. `Unknown` (`Zzzz`, the code points absent from `Scripts.txt`) is stored as any other script; `Katakana_Or_Hiragana` is valid and empty.
+- `\p{sc}` alone is the General_Category value `Sc` (Currency_Symbol), a consequence of loose matching; noted in the README.
+- The `nanolex` reader does not end a pattern at a blank between the braces of `\p{...}` (`\p{uppercase letter}`).
+- `MultiInterval::addInterval` and `MultiAntiInterval::addInterval` compared the new interval with every other one; they now look only at its neighbours (`insertMerged()`). Generating the lexer of 30 keywords went from 8.7 s to 2.4 s in Debug, with the same output.
+- `.gitattributes` keeps `UnicodeData.cpp` in LF, so that the script gives the same bytes on every platform.

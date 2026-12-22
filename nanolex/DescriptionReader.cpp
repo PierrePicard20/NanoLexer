@@ -127,7 +127,8 @@ namespace NanoLexer
 		}
 
 		// Position of the end of the pattern starting a rule line: as in Lex, the first blank that is not
-		// escaped, quoted or inside a character class. Inside a character class, '"' is an ordinary character.
+		// escaped, quoted, inside a character class or between the braces of \p{...} or \P{...}. Inside a character class,
+		// '"' is an ordinary character.
 		std::size_t patternEnd(const std::string& line)
 		{
 			bool quoted = false;
@@ -136,7 +137,20 @@ namespace NanoLexer
 			{
 				char c = line[i];
 				if (c == '\\')
+				{
 					i++;
+					if (!quoted && (line.compare(i, 2, "p{") == 0 || line.compare(i, 2, "P{") == 0))
+					{
+						auto close = line.find_first_of("{}", i + 2);
+						// not terminated: the pattern goes up to the action or the end of the line, and the parser reports it
+						if (close == std::string::npos)
+							return line.size();
+						if (line[close] == '}')
+							i = close;
+						else if (isBlank(line[close - 1]))
+							return close;
+					}
+				}
 				else if (c == '"' && !inClass)
 					quoted = !quoted;
 				else if (quoted)

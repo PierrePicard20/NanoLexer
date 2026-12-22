@@ -23,6 +23,7 @@ void genKeywordLexers()
         {
             generate("KwMix", table, KeywordLexers::defineKwMix);
             generate("KwActions", table, KeywordLexers::defineKwActions);
+            generate("KwUnicode", table, KeywordLexers::defineKwUnicode);
         }
     }
     catch (const NanoLexerException& e)

@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# Written with LF by tools/generateUnicodeData.py: a new run gives the same bytes on every platform
+NanoLexer/UnicodeData.cpp text eol=lf

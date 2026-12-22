@@ -67,6 +67,7 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 %token _NOT_DIGIT_
 %token _WORD_
 %token _NOT_WORD_
+%token <set> _PROPERTY_	/* \p{...} or \P{...}: its set, looked up by the scanner */
 
 // special characters
 %token <character> _NEW_LINE_
@@ -281,6 +282,7 @@ class_char:
 | _PRINT_ 				{ $$ = RegularExpression::Set::getPrintSet(); }
 | _GRAPH_ 				{ $$ = RegularExpression::Set::getGraphSet(); }
 | _PUNCT_ 				{ $$ = RegularExpression::Set::getPunctSet(); }
+| _PROPERTY_
 ;
 
 integer:
@@ -329,13 +331,21 @@ RegularExpression::BaseLexerTreeNode* built(ParseContext& ctx, RegularExpression
 
 RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpression::Set* set)
 {
-	// a negated class (\S, \D, \W) stands for the same characters, as explicit intervals
+	// a negated class (\S, \D, \W, \P{...}) stands for the same characters, as explicit intervals
 	if (auto anti = dynamic_cast<const RegularExpression::MultiAntiInterval*>(set))
 		return anti->toMultiInterval(ctx.arena);
 	// the predefined classes are shared constants: l_charset extends a copy
-	auto multiInterval = dynamic_cast<const RegularExpression::MultiInterval*>(set);
-	assert(multiInterval);	// class_char only gives MultiInterval and MultiAntiInterval
-	return ctx.arena.make<RegularExpression::MultiInterval>(*multiInterval, ctx.arena);
+	if (auto multiInterval = dynamic_cast<const RegularExpression::MultiInterval*>(set))
+		return ctx.arena.make<RegularExpression::MultiInterval>(*multiInterval, ctx.arena);
+	// \p{...} and \P{...} give any set: a single interval (\p{ASCII}), every character (\p{Any}) or none (\P{Any})
+	auto result = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
+	if (auto interval = dynamic_cast<const RegularExpression::Interval*>(set))
+		result->addInterval(*interval);
+	else if (set == RegularExpression::WholeSet::get())
+		result->addInterval(RegularExpression::Interval(0, RegularExpression::MAX_CHAR));
+	else
+		assert(set == RegularExpression::EmptySet::get());
+	return result;
 }
 
 int hexaDigit2int(char h)
