@@ -3,6 +3,12 @@
 #include <CppKwLexer.h>
 #include <KwMixLexer.h>
 #include <KwMixTableLexer.h>
+#include <KwAnyCaseLexer.h>
+#include <KwAnyCaseTableLexer.h>
+#include <KwOnlyAnyCaseLexer.h>
+#include <KwOnlyAnyCaseTableLexer.h>
+#include <KwOverlapLexer.h>
+#include <KwOverlapTableLexer.h>
 #include <KwActionsLexer.h>
 #include <KwActionsTableLexer.h>
 #include "../include/NanoLexer.h"
@@ -18,8 +24,9 @@
 
 using namespace NanoLexer;
 
-// Keyword tables (setKeywordsTable(), %keywords_table): a rule matching a single text, also matched by a rule after it
-// (its host rule), leaves the automaton and is found by a lookup of the host's match. See GLOSSARY.md: Keyword, Host rule.
+// Keyword tables (setKeywordsTable(), %keywords_table): a rule matching a single text, or its case variants, also
+// matched by a rule after it (its host rule), leaves the automaton and is found by a lookup of the host's match. See
+// GLOSSARY.md: Keyword, Host rule.
 
 namespace
 {
@@ -37,10 +44,13 @@ namespace
     };
 
     // Builds a lexer from the main-context rules, then 'more' (other contexts...), with or without keyword tables.
-    Generated generate(const std::vector<Rule>& rules, bool table = true, const std::function<void(LexerGenerator&)>& more = {})
+    Generated generate(const std::vector<Rule>& rules, bool table = true, const std::function<void(LexerGenerator&)>& more = {},
+                       const std::vector<std::pair<std::string, std::string>>& macros = {})
     {
         LexerGenerator generator("test", true);
         generator.setKeywordsTable(table);
+        for (const auto& [name, expression] : macros)
+            generator.addMacro(expression, name);
         for (const auto& rule : rules)
         {
             auto* expression = generator.addExpression(rule.expression, rule.name);
@@ -81,6 +91,7 @@ namespace
     }
 
     const std::string notFolded = " stays in the automaton, not in a keyword table: ";
+    const std::string severalHosts = "its case variants do not all have the same host rule";
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -126,20 +137,121 @@ TEST(KeywordsTableTest, KeywordWithActionIsFolded) {
     ASSERT_EQ("keywords(2):if->1;\n", keywordLines(generated.debug));
 }
 
-// A rule written with a group (?i:...) matches several texts: it stays in the automaton, with a message when a later rule
-// matches its text as written.
-TEST(KeywordsTableTest, CaseInsensitiveKeywordIsNotFolded) {
-    const std::string message = notFolded + "it is case-insensitive";
-    auto generated = generate({ { "(?i:if)" }, { "e(?i:nd)", "end" }, { "do" }, { "[a-z]+", "id" } });
+// A keyword wholly in a group (?i:...) matches its case variants, which all have the same host rule: it is folded.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordsAreFolded) {
+    auto generated = generate({ { "(?i:if)" }, { "(?i:WHILE)" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("s0:{['A'-'Z'],['a'-'z']}->s1;\ns1:{['A'-'Z'],['a'-'z']}->s1;else->accept 3;\nkeywords(3):(?i:if)->1,(?i:WHILE)->2;\n", generated.debug);
+    ASSERT_TRUE(generated.infos.empty());
+}
+
+// Characters without case, in the group or out of it, do not matter; nor do several groups, nor a macro used in a group.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordSpellings) {
+    auto generated = generate({ { "(?i:utf8)", "utf8" }, { "(?i:end)_(?i:if)", "endIf" }, { "(?i:{KW})", "macro" }, { "[a-zA-Z_0-9]+", "id" } }, true,
+                              [](LexerGenerator&) {}, { { "KW", "loop" } });
+    ASSERT_EQ("keywords(4):(?i:utf8)->1,(?i:end_if)->2,(?i:loop)->3;\n", keywordLines(generated.debug));
+    ASSERT_TRUE(generated.infos.empty());
+}
+
+// An exact keyword before a case-insensitive one that covers it: both leave the automaton, for the same host rule.
+TEST(KeywordsTableTest, ExactKeywordBeforeCaseInsensitiveKeyword) {
+    auto generated = generate({ { "If", "exact" }, { "(?i:if)", "any" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(3):If->1,(?i:if)->2;\n", keywordLines(generated.debug));
+    ASSERT_TRUE(generated.infos.empty());
+}
+
+// When the case-insensitive keyword stays in the automaton, it is the host rule of the exact one.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordLeftInTheAutomatonIsAHost) {
+    auto generated = generate({ { "If", "exact" }, { "(?i:if)", "any" }, { "[a-z]+", "lower" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(2):If->1;\n", keywordLines(generated.debug));
+    ASSERT_EQ((std::vector<std::string>{ "any: rule 'any'" + notFolded + severalHosts }), generated.infos);
+}
+
+// A rule never accepted, hidden by a case-insensitive keyword, gets no message and stays hidden.
+TEST(KeywordsTableTest, KeywordHiddenByACaseInsensitiveKeyword) {
+    // 'exact' is a rule left in the automaton: the variants of (?i:if) have two host rules
+    auto exact = generate({ { "(?i:if)", "any" }, { "if", "exact" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("", keywordLines(exact.debug));
+    ASSERT_EQ((std::vector<std::string>{ "any: rule 'any'" + notFolded + severalHosts }), exact.infos);
+    // the same keyword twice: the first one is folded into the second, which is left alone
+    auto twice = generate({ { "(?i:if)", "any" }, { "(?i:IF)", "again" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(2):(?i:if)->1;\n", keywordLines(twice.debug));
+    ASSERT_TRUE(twice.infos.empty());
+}
+
+// A keyword only partly case-insensitive stays in the automaton.
+TEST(KeywordsTableTest, PartlyCaseInsensitiveKeywordIsNotFolded) {
+    const std::string message = notFolded + "it is only partly case-insensitive";
+    auto generated = generate({ { "(?i:end)If", "endIf" }, { "e(?i:nd)", "end" }, { "do" }, { "[a-zA-Z]+", "id" } });
     ASSERT_EQ("keywords(4):do->3;\n", keywordLines(generated.debug));
-    ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + message, "end: rule 'end'" + message }), generated.infos);
-    // the text as written, in upper case
-    ASSERT_EQ(1u, generate({ { "(?i:IF)" }, { "[A-Z]+", "id" } }).infos.size());
-    // no later rule matches it, or a rule before does
+    ASSERT_EQ((std::vector<std::string>{ "endIf: rule 'endIf'" + message, "end: rule 'end'" + message }), generated.infos);
+}
+
+// Every case variant must have the same host rule.
+TEST(KeywordsTableTest, CaseVariantsWithoutACommonHostRule) {
+    const std::vector<std::string> message = { "if: rule 'if'" + notFolded + severalHosts };
+    for (const auto& more : std::vector<std::vector<Rule>>{ { { "[a-z]+", "lower" } }, { { "[a-z]+", "lower" }, { "[A-Za-z]+", "id" } } })
+    {
+        std::vector<Rule> rules{ { "(?i:if)" } };
+        rules.insert(rules.end(), more.begin(), more.end());
+        auto generated = generate(rules);
+        ASSERT_EQ("", keywordLines(generated.debug));
+        ASSERT_EQ(message, generated.infos);
+    }
+    // no later rule matches the text as written: not a keyword, no message
     ASSERT_TRUE(generate({ { "(?i:IF)" }, { "[a-z]+", "id" } }).infos.empty());
-    ASSERT_TRUE(generate({ { "[a-z]+", "id" }, { "(?i:if)" }, { "\\w+", "word" } }).infos.empty());
     // written by hand: not a keyword
-    ASSERT_TRUE(generate({ { "[iI][fF]", "if" }, { "[a-z]+", "id" } }).infos.empty());
+    ASSERT_TRUE(generate({ { "[iI][fF]", "if" }, { "[a-zA-Z]+", "id" } }).infos.empty());
+}
+
+// A rule before the keyword, left in the automaton, wins on one of its case variants: a table shared by the host rules
+// would give it to the keyword (here [A-Z]+ is the host rule of ABC).
+TEST(KeywordsTableTest, EarlierRuleMatchingACaseVariant) {
+    auto generated = generate({ { "ABC" }, { "[A-Z]+", "upper" }, { "(?i:select)" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(2):ABC->1;\n", keywordLines(generated.debug));
+    ASSERT_EQ((std::vector<std::string>{ "select: rule 'select'" + notFolded + "the rule 'upper', before it, matches some of its case variants" }), generated.infos);
+    // IF is still accepted by (?i:if)
+    ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + notFolded + "the rule 'lower', before it, matches some of its case variants" }),
+              generate({ { "[a-z]+", "lower" }, { "(?i:if)" }, { "\\w+", "word" } }).infos);
+    // an exact keyword that cannot be folded
+    ASSERT_EQ((std::vector<std::string>{ "exact: rule 'exact'" + notFolded + "it has a push",
+                                         "any: rule 'any'" + notFolded + "the rule 'exact', before it, matches some of its case variants" }),
+              generate({ { "If", "exact", "Ctx" }, { "(?i:if)", "any" }, { "[a-zA-Z]+", "id" } }, true, addContextCtx).infos);
+    // every variant is matched before: never accepted, no message
+    ASSERT_TRUE(generate({ { "[a-zA-Z]+", "id" }, { "(?i:if)" }, { "\\w+", "word" } }).infos.empty());
+}
+
+// What keeps an exact keyword in the automaton keeps a case-insensitive one too.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordObstacles) {
+    const std::string host = "the rule 'id', which would match its text without it, has ";
+    const std::vector<std::pair<std::vector<Rule>, std::string>> cases = {
+        { { { "(?i:if)", "k", "Ctx" }, { "[a-zA-Z]+", "id" } }, "it has a push" },
+        { { { "(?i:if)/x", "k" }, { "[a-zA-Z]+", "id" } }, "it has a trailing context" },
+        { { { "^(?i:if)", "k" }, { "[a-zA-Z]+", "id" } }, "it has a beginning-of-line anchor" },
+        { { { "(?i:if)$", "k" }, { "[a-zA-Z]+", "id" } }, "it has an end-of-line anchor" },
+        { { { "(?i:\xC3\xA9)", "k" }, { "[\xC3\xA9\xC3\x89]+", "id" } }, "its text has a character outside printable ASCII" },
+        { { { "(?i:if)", "k" }, { "[a-zA-Z]+", "id", "Ctx" } }, host + "a push" },
+        { { { "(?i:if)", "k" }, { "[a-zA-Z]/[a-zA-Z]", "id" } }, host + "a trailing context" },
+        { { { "(?i:if)", "k" }, { "^[a-zA-Z]+", "id" } }, host + "a beginning-of-line anchor" } };
+    for (const auto& [rules, reason] : cases)
+    {
+        auto generated = generate(rules, true, addContextCtx);
+        ASSERT_EQ("", keywordLines(generated.debug)) << reason;
+        ASSERT_EQ((std::vector<std::string>{ "k: rule 'k'" + notFolded + reason }), generated.infos);
+    }
+}
+
+// A rule r$ is no more a host rule for a case-insensitive keyword than for an exact one.
+TEST(KeywordsTableTest, LineEndRuleIsTransparentToCaseInsensitiveKeywords) {
+    auto generated = generate({ { "(?i:if)" }, { "[a-zA-Z]+$", "idAtLineEnd" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(3):(?i:if)->1;\n", keywordLines(generated.debug));
+    ASSERT_TRUE(generated.infos.empty());
+}
+
+// The 2^40 case variants of a long keyword are not enumerated.
+TEST(KeywordsTableTest, LongCaseInsensitiveKeyword) {
+    const std::string text(40, 'a');
+    auto generated = generate({ { "(?i:" + text + ")", "long" }, { "[a-zA-Z]+", "id" } });
+    ASSERT_EQ("keywords(2):(?i:" + text + ")->1;\n", keywordLines(generated.debug));
 }
 
 // No character of the group has a case: a single text.
@@ -391,6 +503,9 @@ TEST(KeywordsTableTest, GeneratedTestLexersFoldTheirKeywords) {
     };
     ASSERT_EQ("keywords(9):if->1,while->2,char16_t->3;\nkeywords(10):END->4;\n", keywordLines(debugOf(KeywordLexers::defineKwMix)));
     ASSERT_EQ("keywords(5):do->1,done->2,peek->3,skip->4;\n", keywordLines(debugOf(KeywordLexers::defineKwActions)));
+    ASSERT_EQ("keywords(7):If->1,(?i:if)->2,(?i:SELECT)->3,(?i:like)->4,(?i:end_utf8)->5;\n", keywordLines(debugOf(KeywordLexers::defineKwAnyCase)));
+    ASSERT_EQ("keywords(3):(?i:begin)->1,(?i:x1)->2;\n", keywordLines(debugOf(KeywordLexers::defineKwOnlyAnyCase)));
+    ASSERT_EQ("keywords(4):(?i:do)->3;\nkeywords(6):ABC->5;\n", keywordLines(debugOf(KeywordLexers::defineKwOverlap)));
 }
 
 namespace
@@ -454,6 +569,65 @@ TEST(KeywordsTableTest, HostActionRunsOnlyForIdentifiers) {
     std::string log;
     ASSERT_EQ((Lexemes{ { "id", "dot" }, { "id", "d" }, { "id", "donee" }, { "do", "do" } }), lexActions("dot d donee do", log));
     ASSERT_EQ("id;id;id;do;", log);
+}
+
+///////////////////////////////////////////////////////////////////////////////////////////////////
+// Case-insensitive keywords in the generated lexers
+
+// The exact keyword wins over the case-insensitive one that covers it; the match string is the text as read.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordsAreFoundWhateverTheirCase) {
+    ASSERT_EQ((Lexemes{ { "exactIf", "If" }, { "blank", " " }, { "anyIf", "if" }, { "blank", " " }, { "anyIf", "IF" }, { "blank", " " }, { "anyIf", "iF" },
+                        { "blank", " " }, { "select", "sElEcT" }, { "blank", " " }, { "endUtf8", "End_UTF8" }, { "blank", " " }, { "id", "selects" } }),
+              lexAll<KwAnyCaseTableLexer<std::string>>(std::string("If if IF iF sElEcT End_UTF8 selects")));
+    ASSERT_EQ((Lexemes{ { "begin", "Begin" }, { "blank", " " }, { "x1", "X1" }, { "blank", " " }, { "id", "X2" } }),
+              lexAll<KwOnlyAnyCaseTableLexer<std::string>>(std::string("Begin X1 X2")));
+}
+
+// Its own action or the default one, not the one of the host rule.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordActions) {
+    const std::string text = "Select LIKE likes";
+    KwAnyCaseTableLexer<std::string> tableLexer(text);
+    while (tableLexer.lex() != KwAnyCaseTableLexer<std::string>::Lexeme::eof_) {}
+    ASSERT_EQ("select;default;default;default;id;", tableLexer.getLog());
+}
+
+// A character next to the ASCII letters, a letter with the same low bits, a non-ASCII case equivalent: not the keyword.
+TEST(KeywordsTableTest, LookAlikesAreNotCaseInsensitiveKeywords) {
+    for (const std::string text : { "\xC5\xBF" "elect", "li\xE2\x84\xAA" "e", "END\x7FUTF8", "i\xC3\xA6" })    // long s, Kelvin sign
+    {
+        SCOPED_TRACE(text);
+        checkSameLexemes<KwAnyCaseLexer<std::string>, KwAnyCaseTableLexer<std::string>>(text);
+    }
+    ASSERT_EQ((Lexemes{ { "id", "\xC5\xBF" "elect" } }), lexAll<KwAnyCaseTableLexer<std::string>>(std::string("\xC5\xBF" "elect")));
+    ASSERT_EQ((Lexemes{ { "id", "li\xE2\x84\xAA" "e" } }), lexAll<KwAnyCaseTableLexer<std::string>>(std::string("li\xE2\x84\xAA" "e")));
+    checkSameLexemes<KwAnyCaseLexer<std::u16string>, KwAnyCaseTableLexer<std::u16string>>(std::u16string(u"\u017Felect li\u212Ae i\u0166 \u0149f"));
+    checkSameLexemes<KwAnyCaseLexer<std::wstring>, KwAnyCaseTableLexer<std::wstring>>(std::wstring(L"\u017Felect li\u212Ae i\u0166 \u0149f"));
+}
+
+TEST(KeywordsTableTest, CaseInsensitiveLexersGiveTheSameLexemes) {
+    for (const std::string narrow : {
+            "If if IF iF I iff IFF ifs", "select SELECT Select sELECT selec SELECTED", "like LIKE liKe", "end_utf8 END_UTF8 End_Utf9 end_utf",
+            "if.. SELECT... Select.. LIKE...", "do DO Do dO doo", "ABC abc Abc ABCD", "begin BEGIN bEgin begins", "x1 X1 x2 X12", "if\nselect\r\nLIKE" })
+    {
+        SCOPED_TRACE(narrow);
+        auto check = [](const auto& text) {
+            using S = std::decay_t<decltype(text)>;
+            checkSameLexemes<KwAnyCaseLexer<S>, KwAnyCaseTableLexer<S>>(text);
+            checkSameLexemes<KwAnyCaseLexer<S>, KwAnyCaseTableLexer<S>>(text, { .codeUnits = true });
+            checkSameLexemes<KwOnlyAnyCaseLexer<S>, KwOnlyAnyCaseTableLexer<S>>(text);
+            checkSameLexemes<KwOverlapLexer<S>, KwOverlapTableLexer<S>>(text);
+        };
+        check(narrow);
+        check(std::u16string(narrow.begin(), narrow.end()));
+        check(std::wstring(narrow.begin(), narrow.end()));
+    }
+}
+
+// A rule before the keyword wins on the variants it matches; a rule never accepted stays so.
+TEST(KeywordsTableTest, RulesOverlappingCaseVariants) {
+    ASSERT_EQ((Lexemes{ { "upper", "SELECT" }, { "blank", " " }, { "select", "Select" }, { "blank", " " }, { "abc", "ABC" }, { "blank", " " },
+                        { "anyIf", "if" }, { "blank", " " }, { "anyIf", "IF" }, { "blank", " " }, { "anyDo", "do" }, { "blank", " " }, { "anyDo", "DO" } }),
+              lexAll<KwOverlapTableLexer<std::string>>(std::string("SELECT Select ABC if IF do DO")));
 }
 
 // CppKwLexer: CppLexer with keyword tables.

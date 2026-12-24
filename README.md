@@ -362,15 +362,21 @@ while
 
 The lexer is the same, only smaller: the same lexemes (`if_` for `if`, `identifier_` for `iff`), and the action that runs for a keyword is its own, or the default action, never the one of the identifier rule. On the C++ lexer of the tests (73 keywords), the main context goes from 372 states to 26, the header from about 4000 lines to about 1200. Off by default.
 
-A rule is a *keyword* when it matches a single text (`if`, `"if"`, `char16_t`), also matched by a rule after it: its *host rule*, the rule that would match the text if the keyword's rule did not exist. A keyword is put in the table of its host rule when:
+A rule is a *keyword* when it matches a single text (`if`, `"if"`, `char16_t`), or a text whatever its case (`(?i:select)`), also matched by a rule after it: its *host rule*, the rule that would match the text if the keyword's rule did not exist. A keyword is put in the table of its host rule when:
 
 - no rule before it matches its text (it would never be accepted anyway);
 - its text is printable ASCII (from space to `~`): such a character is one code unit whatever `CharT`, and it is never a line end, so the table finds the text whatever the options of the lexer;
 - neither it nor its host rule has a push, a trailing context or an anchor (`^`, `$`). The keyword may have an action.
 
-A case-insensitive rule (`(?i:if)`, see [Case-insensitive groups](#case-insensitive-groups)) matches several texts: it is not put in a table, and nanolex says so with the information message below.
+A case-insensitive keyword (`(?i:select)`, see [Case-insensitive groups](#case-insensitive-groups)) is put in a table on three more conditions:
 
-A lexer may have several host rules (`[a-z]+` for `if`, `[A-Z]+` for `END`), each with its keywords; the generated lexer keeps them in a single table, looked up only after a match of a host rule (a rule `r$` at the end of the input may match the text of a keyword: it is not looked up). Only the main context has keyword tables. A keyword that has a host rule but cannot be put in its table stays in the automaton, and nanolex prints an information message at its line, with the reason (`file.nl(4): info: ...`): not a warning, `-Werror` ignores it. With the library, `LexerGenerator::getInfos()` lists them after `generateLexer()`. `getDebugString()` shows each table after the states of the main context: `keywords(3):if->1,while->2;` (the id of the host rule, then each keyword and its id).
+- all its letters are case-insensitive: `(?i:utf8)` is accepted, `(?i:end)If` is not;
+- all its case variants (`select`, `SELECT`, `Select`...) have the same host rule: `[a-zA-Z]+` is a host rule for `(?i:select)`, `[a-z]+` is not;
+- no rule before it that stays in the automaton matches one of its case variants: `[A-Z]+` before `(?i:select)` wins on `SELECT`. An exact keyword before it that goes in the table too is no obstacle: with `If` then `(?i:if)`, `If` gives the first lexeme, `if` and `IF` the second.
+
+A keyword written by hand as `[sS][eE][lL]...` is not recognized as one: write it with a group.
+
+A lexer may have several host rules (`[a-z]+` for `if`, `[A-Z]+` for `END`), each with its keywords; the generated lexer keeps all the exact keywords in one table and all the case-insensitive ones in another, looked up only after a match of a host rule (a rule `r$` at the end of the input may match the text of a keyword: it is not looked up). Only the main context has keyword tables. A keyword that has a host rule but cannot be put in its table stays in the automaton, and nanolex prints an information message at its line, with the reason (`file.nl(4): info: ...`): not a warning, `-Werror` ignores it. With the library, `LexerGenerator::getInfos()` lists them after `generateLexer()`. `getDebugString()` shows each table after the states of the main context: `keywords(3):if->1,(?i:while)->2;` (the id of the host rule, then each keyword and its id).
 
 ---
 

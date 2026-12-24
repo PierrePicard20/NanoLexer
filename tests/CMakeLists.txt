@@ -64,6 +64,12 @@ set (GEN_HEADERS
 	${GEN_DIR}/KwMixTableLexer.h
 	${GEN_DIR}/KwActionsLexer.h
 	${GEN_DIR}/KwActionsTableLexer.h
+	${GEN_DIR}/KwAnyCaseLexer.h
+	${GEN_DIR}/KwAnyCaseTableLexer.h
+	${GEN_DIR}/KwOnlyAnyCaseLexer.h
+	${GEN_DIR}/KwOnlyAnyCaseTableLexer.h
+	${GEN_DIR}/KwOverlapLexer.h
+	${GEN_DIR}/KwOverlapTableLexer.h
 	${GEN_DIR}/KwUnicodeLexer.h
 	${GEN_DIR}/KwUnicodeTableLexer.h
 	${GEN_DIR}/VerbatimLexer.h

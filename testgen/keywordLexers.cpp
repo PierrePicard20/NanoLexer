@@ -23,6 +23,9 @@ void genKeywordLexers()
         {
             generate("KwMix", table, KeywordLexers::defineKwMix);
             generate("KwActions", table, KeywordLexers::defineKwActions);
+            generate("KwAnyCase", table, KeywordLexers::defineKwAnyCase);
+            generate("KwOnlyAnyCase", table, KeywordLexers::defineKwOnlyAnyCase);
+            generate("KwOverlap", table, KeywordLexers::defineKwOverlap);
             generate("KwUnicode", table, KeywordLexers::defineKwUnicode);
         }
     }

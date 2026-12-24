@@ -18,10 +18,10 @@
 
 **Declared lexeme**: a lexeme name with no rule, that an action reports for the text its rule matched with `accept()` (for example a JavaScript regex, matched by the rule of `/`). Declared by `%lexeme` or `declareLexeme()`. It belongs to no context.
 
-**Keyword**: a main-context rule that matches exactly one text, which its host rule also matches (typically `if` and an identifier rule). When keyword tables are on, the lexer may recognize it by looking up the text matched by its host rule among that rule's keywords, instead of by states of its own; the lexeme and the action are those of the keyword either way.
+**Keyword**: a main-context rule that matches exactly one text, or one text and all its case variants (`(?i:if)`), which its host rule also matches (typically `if` and an identifier rule). When keyword tables are on, the lexer may recognize it by looking up the text matched by its host rule among that rule's keywords, instead of by states of its own; the lexeme and the action are those of the keyword either way.
 _Avoid_: reserved word, literal rule
 
-**Host rule**: the rule that would match a keyword's text if the keyword's rule did not exist: a main-context rule of lower priority, without push, trailing context or anchor. A lexer may have several host rules, each with its own keywords.
+**Host rule**: the rule that would match a keyword's text if the keyword's rule did not exist: a main-context rule of lower priority, without push, trailing context or anchor, that is not itself a keyword recognized by a table. It is the same rule for all the case variants of a case-insensitive keyword. A lexer may have several host rules, each with its own keywords.
 _Avoid_: identifier rule
 
 **Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.

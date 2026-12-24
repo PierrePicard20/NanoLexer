@@ -139,8 +139,10 @@ namespace NanoLexer
 		// a rule after it (its host rule, typically 'if' and an identifier rule), is recognized by looking the match of
 		// the host rule up in a table instead of by states of its own. The lexer is the same, only smaller: same lexemes,
 		// and the keyword's action (or the default action) runs, not the host's. A rule is folded only when no rule before
-		// it matches its text, and neither it nor its host rule has a push, a trailing context or an anchor; a rule that
-		// could have a host but is not folded gets an information message (see getInfos()).
+		// it matches its text, and neither it nor its host rule has a push, a trailing context or an anchor. A rule wholly
+		// in a group (?i:...) is folded too, when all its case variants have the same host rule and no rule before it that
+		// stays in the automaton matches one of them. A rule that could have a host but is not folded gets an information
+		// message (see getInfos()).
 		void setKeywordsTable(bool on);
 		inline bool hasKeywordsTable() const { return keywordsTable; }
 

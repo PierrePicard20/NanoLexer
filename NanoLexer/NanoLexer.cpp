@@ -92,38 +92,70 @@ namespace
 		return literal;
 	}
 
-	// The members of the generated lexer for the keyword tables: a single table of the keywords of every host rule,
-	// looked up by _nl_findKeyword() once the match is final. 'hostCases' are the cases of the host rules, 'entries' the
-	// entries of the table.
-	std::string keywordTablesCode(const std::string& hostCases, const std::string& entries)
+	// The type of a keyword table of the generated lexer, '_nl_<kind>Keywords', and the function making one. 'hashed' is
+	// the value hashed for a character _nl_c, 'equality' the type comparing two texts.
+	std::string keywordTableTypeCode(const std::string& kind, const std::string& hashed, const std::string& equality)
 	{
-		return R"(
-
-        // Keyword tables (%keywords_table): the match of a host rule found in its table is the lexeme of the keyword.
-        struct _nl_KeywordHash
+		const std::string type = "_nl_" + kind + "Keywords";
+		const std::string hash = "_nl_" + kind + "KeywordHash";
+		return R"(        struct )" + hash + R"(
         {
             using is_transparent = void;    // looked up with the match string, without a copy
             std::size_t operator()(std::basic_string_view<CharT, Traits> _nl_s) const
             {
                 std::size_t _nl_h = 2166136261u;    // FNV-1a
                 for (CharT _nl_c : _nl_s)
-                    _nl_h = (_nl_h ^ (std::size_t)_nl_c) * 16777619u;
+                    _nl_h = (_nl_h ^ (std::size_t))" + hashed + R"() * 16777619u;
                 return _nl_h;
             }
         };
-        using _nl_Keywords = std::unordered_map<std::basic_string<CharT, Traits>, Lexeme, _nl_KeywordHash, std::equal_to<>>;
+        using )" + type + R"( = std::unordered_map<std::basic_string<CharT, Traits>, Lexeme, )" + hash + ", " + equality + R"(>;
 
         // The keywords are printable ASCII: each character is one code unit, whatever CharT.
-        static _nl_Keywords _nl_makeKeywords(std::initializer_list<std::pair<const char*, Lexeme>> _nl_list)
+        static )" + type + " _nl_make" + kind + R"(Keywords(std::initializer_list<std::pair<const char*, Lexeme>> _nl_list)
         {
-            _nl_Keywords _nl_keywords;
+            )" + type + R"( _nl_keywords;
             for (const auto& [_nl_text, _nl_lexeme] : _nl_list)
                 _nl_keywords.emplace(std::basic_string<CharT, Traits>(_nl_text, _nl_text + std::char_traits<char>::length(_nl_text)), _nl_lexeme);
             return _nl_keywords;
         }
 
-        // Once the match is final (after a rollback), before its action: the match of a host rule may be a keyword. The
-        // text of a keyword ends a match of its own host rule only, so one table serves them all. The match of another
+)";
+	}
+
+	// The members of the generated lexer for the keyword tables: a table of the exact keywords of every host rule and a
+	// table of the case-insensitive ones, each only if it has keywords, looked up by _nl_findKeyword() once the match is
+	// final. 'hostCases' are the cases of the host rules, 'exactEntries' and 'anyCaseEntries' the entries of the tables.
+	std::string keywordTablesCode(const std::string& hostCases, const std::string& exactEntries, const std::string& anyCaseEntries)
+	{
+		std::string code = R"(
+
+        // Keyword tables (%keywords_table): the match of a host rule found in its table is the lexeme of the keyword.
+)";
+		if (!exactEntries.empty())
+			code += keywordTableTypeCode("", "_nl_c", "std::equal_to<>");
+		if (!anyCaseEntries.empty())
+			code += R"(        // The case-insensitive keywords: compared without regard to case, in ASCII only.
+        static CharT _nl_lowerCase(CharT _nl_c)
+        {
+            return (_nl_c >= CharT('A') && _nl_c <= CharT('Z')) ? CharT(_nl_c + ('a' - 'A')) : _nl_c;
+        }
+        struct _nl_AnyCaseEqual
+        {
+            using is_transparent = void;
+            bool operator()(std::basic_string_view<CharT, Traits> _nl_a, std::basic_string_view<CharT, Traits> _nl_b) const
+            {
+                if (_nl_a.size() != _nl_b.size())
+                    return false;
+                for (std::size_t _nl_i = 0; _nl_i < _nl_a.size(); _nl_i++)
+                    if (_nl_lowerCase(_nl_a[_nl_i]) != _nl_lowerCase(_nl_b[_nl_i]))
+                        return false;
+                return true;
+            }
+        };
+)" + keywordTableTypeCode("AnyCase", "_nl_lowerCase(_nl_c)", "_nl_AnyCaseEqual");
+		code += R"(        // Once the match is final (after a rollback), before its action: the match of a host rule may be a keyword. The
+        // text of a keyword ends a match of its own host rule only, so )" + std::string(anyCaseEntries.empty() ? "one table serves" : "these tables serve") + R"( them all. The match of another
         // rule may have the text of a keyword (r$ at the end of the input, r/s once s is given back): it is not looked up.
         void _nl_findKeyword()
         {
@@ -133,12 +165,26 @@ namespace
             default:
                 return;
             }
-            static const _nl_Keywords _nl_keywords = _nl_makeKeywords({
-)" + entries + R"(            });
+)";
+		if (!exactEntries.empty())
+			code += R"(            static const _nl_Keywords _nl_keywords = _nl_makeKeywords({
+)" + exactEntries + R"(            });
             auto _nl_k = _nl_keywords.find(getMatchString());
             if (_nl_k != _nl_keywords.end())
+)" + (anyCaseEntries.empty() ? R"(                _nl_accepted = _nl_k->second;
+)" : R"(            {
                 _nl_accepted = _nl_k->second;
-        })";
+                return;     // an exact keyword comes before a case-insensitive one that matches its text
+            }
+)");
+		if (!anyCaseEntries.empty())
+			code += R"(            static const _nl_AnyCaseKeywords _nl_anyCaseKeywords = _nl_makeAnyCaseKeywords({
+)" + anyCaseEntries + R"(            });
+            auto _nl_a = _nl_anyCaseKeywords.find(getMatchString());
+            if (_nl_a != _nl_anyCaseKeywords.end())
+                _nl_accepted = _nl_a->second;
+)";
+		return code + "        }";
 	}
 }
 
@@ -518,15 +564,11 @@ namespace NanoLexer
 					{
 						auto trailing = RegularExpression::writtenText(trailingTree);
 						if (trailing)
-							written = { written->text + trailing->text, written->caseInsensitive || trailing->caseInsensitive };
+							written->append(*trailing);
 						else
 							written.reset();
 					}
-					if (written)
-					{
-						candidate.text = written->text;
-						candidate.caseInsensitive = written->caseInsensitive;
-					}
+					candidate.text = std::move(written);
 					candidate.push = expr.second.getAction() == ActionOnMatch::push;
 					candidate.trailingContext = trailingTree && !isLineEnd;
 					candidate.lineEnd = isLineEnd;
@@ -667,8 +709,10 @@ namespace NanoLexer
 					{
 						const auto& text = *keywordCandidates.at(keywordIds[k]).text;
 						debugString += k ? "," : "";
-						for (auto c : text)
+						debugString += text.isCaseInsensitive() ? "(?i:" : "";
+						for (auto c : text.text())
 							debugString += (char)c;		// printable ASCII
+						debugString += text.isCaseInsensitive() ? ")" : "";
 						debugString += "->" + std::to_string(keywordIds[k]);
 					}
 					debugString += ";\n";
@@ -676,23 +720,24 @@ namespace NanoLexer
 			}
 		}
 		std::string hostCases;
-		std::vector<std::string> entries;
+		std::string exactEntries, anyCaseEntries;
 		for (const auto& [hostId, keywordIds] : keywordTables)
 		{
 			hostCases += "            case Lexeme::" + keywordCandidates.at(hostId).name + "_:\n";
 			for (auto keywordId : keywordIds)
 			{
 				const auto& keyword = keywordCandidates.at(keywordId);
-				entries.push_back("                {\"" + toCppLiteral(*keyword.text) + "\", Lexeme::" + keyword.name + "_}");
+				auto& entries = keyword.text->isCaseInsensitive() ? anyCaseEntries : exactEntries;
+				entries += entries.empty() ? "" : ",\n";
+				entries += "                {\"" + toCppLiteral(keyword.text->text()) + "\", Lexeme::" + keyword.name + "_}";
 			}
 		}
-		std::string tableEntries;
-		for (size_t k = 0; k < entries.size(); k++)
-			tableEntries += entries[k] + (k + 1 < entries.size() ? ",\n" : "\n");
+		for (auto* entries : { &exactEntries, &anyCaseEntries })
+			*entries += entries->empty() ? "" : "\n";
 		// nothing at all without table: the header is the same as without the option
 		variables.emplace_back("$(KeywordIncludes)", keywordTables.empty() ? "" : "\n#include <functional>\n#include <unordered_map>");
 		variables.emplace_back("$(KeywordLookup)", keywordTables.empty() ? "" : "\n                    _nl_findKeyword();");
-		variables.emplace_back("$(KeywordTables)", keywordTables.empty() ? "" : keywordTablesCode(hostCases, tableEntries));
+		variables.emplace_back("$(KeywordTables)", keywordTables.empty() ? "" : keywordTablesCode(hostCases, exactEntries, anyCaseEntries));
 		// nothing without a large set: the header is the same as before tables existed
 		variables.emplace_back("$(LargeSets)", largeSets.toCpp());
 		variables.emplace_back("$(PublicMembers)", publicMembers);

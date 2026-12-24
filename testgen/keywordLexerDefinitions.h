@@ -49,6 +49,52 @@ namespace KeywordLexers
             ->addOnMatchCode("");
     }
 
+    // Case-insensitive keywords, next to an exact one that one of them covers (If before (?i:if)), with their own action,
+    // the default one or a longer match to roll back from. The identifiers are Unicode, to try the look-alikes of ASCII
+    // letters.
+    inline void defineKwAnyCase(NanoLexer::LexerGenerator& lexGen)
+    {
+        lexGen.addPrologue("#include <string>");
+        lexGen.addStateMembers("            std::string log;");
+        lexGen.addPublicMembers("        inline const std::string& getLog() const { return current.log; }");
+        lexGen.addDefaultMainContextOnMatch("log += \"default;\"; return getAcceptedLexeme();");
+        lexGen.addExpression("If", "exactIf");
+        lexGen.addExpression("(?i:if)", "anyIf");
+        lexGen.addExpression("(?i:SELECT)", "select")
+            ->addOnMatchCode("log += \"select;\"; return getAcceptedLexeme();");
+        lexGen.addExpression("(?i:like)", "like");
+        lexGen.addExpression("(?i:end)_(?i:utf8)", "endUtf8");
+        lexGen.addExpression("[0-9]+", "number");
+        lexGen.addExpression("[\\p{XID_Start}_]\\p{XID_Continue}*", "id")
+            ->addOnMatchCode("log += \"id;\"; return getAcceptedLexeme();");
+        lexGen.addExpression("[a-zA-Z]+\\.\\.\\.", "ellipsis");
+        lexGen.addExpression("[ \\t\\r\\n]+", "blank");
+    }
+
+    // Case-insensitive keywords only: no table of exact keywords.
+    inline void defineKwOnlyAnyCase(NanoLexer::LexerGenerator& lexGen)
+    {
+        lexGen.addExpression("(?i:begin)", "begin");
+        lexGen.addExpression("(?i:x1)", "x1");
+        lexGen.addExpression("[a-zA-Z0-9]+", "id");
+        lexGen.addExpression(" +", "blank");
+    }
+
+    // Case-insensitive keywords next to rules that match some or all of their variants: rules never accepted (hiddenIf,
+    // hiddenDo), and a rule before the keyword (upper wins on SELECT) which is a host rule too (of ABC).
+    inline void defineKwOverlap(NanoLexer::LexerGenerator& lexGen)
+    {
+        lexGen.addExpression("(?i:if)", "anyIf");
+        lexGen.addExpression("if", "hiddenIf");
+        lexGen.addExpression("(?i:do)", "anyDo");
+        lexGen.addExpression("(?i:DO)", "hiddenDo");
+        lexGen.addExpression("ABC", "abc");
+        lexGen.addExpression("[A-Z]+", "upper");
+        lexGen.addExpression("(?i:select)", "select");
+        lexGen.addExpression("[a-zA-Z]+", "id");
+        lexGen.addExpression(" +", "blank");
+    }
+
     inline const std::vector<std::string> unicodeKeywords = {
         "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
         "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",
