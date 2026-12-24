@@ -26,6 +26,7 @@ not conform to C89. See Debian bug 333231
 int rowPosition;
 int prevRowPosition;
 int quoteRowPosition;	// of the '"' opening the current quoted string
+static int bracketDepth;	// number of '[' not closed yet
 
 void addParsingErrorMessage(ParseContext& ctx, const std::string& msg);
 
@@ -131,6 +132,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 <INITIAL,CLASS,QUOTED>\\r			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\r'; return _CRET_;}
 <INITIAL,CLASS,QUOTED>\\f			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\f'; return _FFEED_;}
 <INITIAL,CLASS,QUOTED>\\a			{prevRowPosition = rowPosition;rowPosition++; yylval.character = '\a'; return _BEEP_;}
+\[:alpha:\]			{prevRowPosition = rowPosition;rowPosition++; return _ALPHA_;}
 \[:alnum:\]			{prevRowPosition = rowPosition;rowPosition++; return _ALNUM_;}
 \[:lower:\]			{prevRowPosition = rowPosition;rowPosition++; return _LOWER_;}
 \[:upper:\]			{prevRowPosition = rowPosition;rowPosition++; return _UPPER_;}
@@ -142,6 +144,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 \[:print:\]			{prevRowPosition = rowPosition;rowPosition++; return _PRINT_;}
 \[:graph:\]			{prevRowPosition = rowPosition;rowPosition++; return _GRAPH_;}
 \[:punct:\]			{prevRowPosition = rowPosition;rowPosition++; return _PUNCT_;}
+<CLASS>\[:\^?[a-zA-Z]+:\]	{prevRowPosition = rowPosition;rowPosition++; scanError(ctx, std::string("Unknown POSIX class '") + yytext + "'"); yylval.set = RegularExpression::EmptySet::get(); return _PROPERTY_;	/* not a nested class */}
 <QUOTED>\\([dswDSW]|[pP](\{[^{}"\\]*\}?)?)	{prevRowPosition = rowPosition;rowPosition++; yylval.character = classEscapeError(ctx, yytext); return _CHAR_;}
 \\x						{prevRowPosition = rowPosition;rowPosition++; return _PREFIX_;}
 <QUOTED>\\x[0-9a-fA-F]{2}		{prevRowPosition = rowPosition;rowPosition++; yylval.character = hexValueOf(yytext + 2); return _CHAR_;	/* a digit between quotes is a character: \xHH is one token */}
@@ -154,9 +157,12 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 \\W					{prevRowPosition = rowPosition;rowPosition++; return _NOT_WORD_;}
 \\[pP]\{[^{}]*\}		{prevRowPosition = rowPosition;rowPosition++; yylval.set = propertyClassOf(ctx, yytext, yyleng); return _PROPERTY_;}
 \\[pP](\{[^{}\]]*)?		{prevRowPosition = rowPosition;rowPosition++; yylval.set = propertySyntaxError(ctx, yytext); return _PROPERTY_;	/* bare, or unterminated */}
-<CLASS>\]						{prevRowPosition = rowPosition;rowPosition++; BEGIN(INITIAL); return ']';}
+<CLASS>\]						{prevRowPosition = rowPosition;rowPosition++; if (--bracketDepth == 0) BEGIN(INITIAL); return ']';}
+<CLASS>\[						{prevRowPosition = rowPosition;rowPosition++; bracketDepth++; return '[';	/* a nested class */}
+<CLASS>"--"						{prevRowPosition = rowPosition;rowPosition+=yyleng; return _DIFFERENCE_;}
+<CLASS>"&&"						{prevRowPosition = rowPosition;rowPosition+=yyleng; return _INTERSECTION_;}
 <CLASS>\"						{prevRowPosition = rowPosition;rowPosition++; yylval.character = '"'; return _CHAR_;}
-<INITIAL>\[						{prevRowPosition = rowPosition;rowPosition++; BEGIN(CLASS); return '[';}
+<INITIAL>\[						{prevRowPosition = rowPosition;rowPosition++; bracketDepth = 1; BEGIN(CLASS); return '[';}
 {SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return yytext[0];}
 \$								{prevRowPosition = rowPosition;rowPosition++; yylval.character = '$'; return (ctx.readLength == ctx.length)?_LINE_END_:_CHAR_;	/* the anchor: only the last character */}
 \"								{quoteRowPosition = rowPosition; rowPosition++; BEGIN(QUOTED);}
@@ -176,6 +182,7 @@ void initLexer()
 	prevRowPosition = 1;
 	rowPosition = 1;
 	quoteRowPosition = 1;
+	bracketDepth = 0;
 }
 
 int getPreviousLexerPosition()

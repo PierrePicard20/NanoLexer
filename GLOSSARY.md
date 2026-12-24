@@ -52,6 +52,8 @@ _Avoid_: reserved word
 **Unicode property class**: the character set `\p{...}` of the code points that have a property of the Unicode Character Database (`\p{Lu}`, `\p{sc=Greek}`, `\p{XID_Start}`), or its complement `\P{...}`. Unlike a predefined class, it is not limited to ASCII, and its content depends on the Unicode version of the lexer generator.
 _Avoid_: Unicode category (only one of the properties)
 
+**Set operation**: inside brackets, the difference `A--B` or the intersection `A&&B` of two classes, its operands: bracketed (nested), predefined or Unicode property classes, never a character or an interval.
+
 **Trailing context**: the part `s` of a rule `r/s`: text that must follow `r` for the rule to match, but that is not part of the lexeme and is read again by the next match. Unrelated to a *context*, which is a set of rules.
 
 **Anchor**: a mark restricting where a rule may match: `^` at the start of a rule (beginning of a line), `$` at its end (end of a line). It matches no text by itself.

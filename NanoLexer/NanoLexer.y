@@ -35,8 +35,20 @@ void addParsingErrorMessage(ParseContext& ctx, const std::string& msg);
 // records 'node' as the last node built (see ParseContext::lastNode) and returns it
 RegularExpression::BaseLexerTreeNode* built(ParseContext& ctx, RegularExpression::BaseLexerTreeNode* node);
 
-// a mutable copy of a set of a character class, which l_charset extends
+// a mutable copy of a set, as explicit intervals, which a union inside brackets extends
 RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpression::Set* set);
+
+// adds the characters of 'added' to 'set', and returns it
+RegularExpression::MultiInterval* extend(RegularExpression::MultiInterval* set, const RegularExpression::MultiInterval* added);
+
+// the text of an operator between classes: "--" or "&&"
+std::string toString(RegularExpression::Set::Operation op);
+
+// reports a character or an interval in the operand of 'op' that 'where' names
+void addOperandError(ParseContext& ctx, const std::string& where, RegularExpression::Set::Operation op);
+
+// reports an error at the last token read
+void addErrorAtToken(ParseContext& ctx, const std::string& msg);
 %}
 
 %pure-parser
@@ -69,6 +81,10 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 %token _NOT_WORD_
 %token <set> _PROPERTY_	/* \p{...} or \P{...}: its set, looked up by the scanner */
 
+// operators between classes, inside brackets only
+%token _DIFFERENCE_		/* -- */
+%token _INTERSECTION_	/* && */
+
 // special characters
 %token <character> _NEW_LINE_
 %token <character> _TAB_
@@ -86,6 +102,7 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 	const RegularExpression::Set*			set;
 	const RegularExpression::Interval*		interval;
 	RegularExpression::MultiInterval*		charset;
+	RegularExpression::Set::Operation		setOperation;
 }
 
 %{
@@ -98,7 +115,8 @@ int yylex(YYSTYPE* yylval_param, ParseContext& ctx);
 %type <node> alternation concatenation postfix atom
 %type <interval> single_char set_char
 %type <set> class_char
-%type <charset> l_charset charset
+%type <charset> class_content interval class_operand class_union mixed_union set_operation left_operand
+%type <setOperation> set_operator
 
 %%
 
@@ -225,14 +243,14 @@ atom :
         except->addException(RegularExpression::Interval('\n', '\n'));
 		$$ = built(ctx, except);
     }
-| '[' l_charset ']'
+| '[' class_content ']'
     {
         auto range = ctx.arena.make<RegularExpression::RangeNode>(ctx.arena);
         for (const auto& interval : $2->getIntervals())
             range->addInterval(interval);
 		$$ = built(ctx, range);
     }
-| '[' '^' l_charset ']'
+| '[' '^' class_content ']'
     {
         auto range = ctx.arena.make<RegularExpression::ExceptNode>(ctx.arena);
         for (const auto& interval : $3->getIntervals())
@@ -296,23 +314,84 @@ set_char :
 | '/'									{ $$ = ctx.arena.make<RegularExpression::Interval>('/', '/'); }
 ;
 
-l_charset :
-  l_charset charset
+/* The content of a class: a union of elements, or a chain of operators, of the same precedence, applied from left to
+   right. An operand is a class, never a character or an interval. The left operand may be a union of classes, a right
+   operand may not: the meaning would depend on the precedence of the union. The rules ending with YYABORT report what is
+   refused; their last symbol is the first one refused, so that the error is at its position. */
+class_content :
+  class_union
+| mixed_union
+| set_operation
+| set_operator
 	{
-		$1->addInterval($2->getIntervals());
-		$$ = $1;
+		const auto op = toString($1);
+		addErrorAtToken(ctx, "Operand expected before '" + op + "' (write '\\" + op[0] + "' for the character)");
+		YYABORT;
 	}
-|           charset
+| mixed_union set_operator
+	{
+		addOperandError(ctx, "in the left operand", $2);
+		YYABORT;
+	}
+| left_operand set_operator set_char
+	{
+		addOperandError(ctx, "as the right operand", $2);
+		YYABORT;
+	}
+| set_operation after_right_operand
+	{
+		addErrorAtToken(ctx, "Operator expected after the right operand of '--' or '&&' (put a union between brackets)");
+		YYABORT;
+	}
 ;
 
-charset :
+after_right_operand :
+  set_char
+| class_char
+| '['
+;
+
+/* classes only */
+class_union :
+  class_operand
+| class_union class_operand           { $$ = extend($1, $2); }
+;
+
+/* with at least one character or interval */
+mixed_union :
+  interval
+| class_union interval                { $$ = extend($1, $2); }
+| mixed_union interval                { $$ = extend($1, $2); }
+| mixed_union class_operand           { $$ = extend($1, $2); }
+;
+
+set_operation :
+  left_operand set_operator class_operand	{ $$ = charsetOf(ctx, RegularExpression::Set::combine($1, $3, $2, ctx.arena)); }
+;
+
+left_operand :
+  class_union
+| set_operation
+;
+
+set_operator :
+  _DIFFERENCE_							{ $$ = RegularExpression::Set::Operation::Difference; }
+| _INTERSECTION_						{ $$ = RegularExpression::Set::Operation::Intersection; }
+;
+
+class_operand :
+  class_char							{ $$ = charsetOf(ctx, $1); }
+| '[' class_content ']'						{ $$ = $2; }
+| '[' '^' class_content ']'					{ $$ = charsetOf(ctx, $3->reverse(ctx.arena)); }
+;
+
+interval :
   set_char
     {
 		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
 		multiInterval->addInterval(*$1);
 		$$ = multiInterval;
 	}
-| class_char							{ $$ = charsetOf(ctx, $1); }
 | set_char '-' set_char
 	{
 		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
@@ -334,10 +413,11 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 	// a negated class (\S, \D, \W, \P{...}) stands for the same characters, as explicit intervals
 	if (auto anti = dynamic_cast<const RegularExpression::MultiAntiInterval*>(set))
 		return anti->toMultiInterval(ctx.arena);
-	// the predefined classes are shared constants: l_charset extends a copy
+	// the predefined classes are shared constants: a union extends a copy
 	if (auto multiInterval = dynamic_cast<const RegularExpression::MultiInterval*>(set))
 		return ctx.arena.make<RegularExpression::MultiInterval>(*multiInterval, ctx.arena);
-	// \p{...} and \P{...} give any set: a single interval (\p{ASCII}), every character (\p{Any}) or none (\P{Any})
+	// \p{...}, \P{...} and the set operations give any set: a single interval (\p{ASCII}), every character (\p{Any})
+	// or none (\P{Any})
 	auto result = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
 	if (auto interval = dynamic_cast<const RegularExpression::Interval*>(set))
 		result->addInterval(*interval);
@@ -346,6 +426,23 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 	else
 		assert(set == RegularExpression::EmptySet::get());
 	return result;
+}
+
+RegularExpression::MultiInterval* extend(RegularExpression::MultiInterval* set, const RegularExpression::MultiInterval* added)
+{
+	set->addInterval(added->getIntervals());
+	return set;
+}
+
+std::string toString(RegularExpression::Set::Operation op)
+{
+	return (op == RegularExpression::Set::Operation::Difference) ? "--" : "&&";
+}
+
+void addOperandError(ParseContext& ctx, const std::string& where, RegularExpression::Set::Operation op)
+{
+	const auto text = toString(op);
+	addErrorAtToken(ctx, "Character or interval " + where + " of '" + text + "' (put the operand between brackets: [[...]" + text + "[...]])");
 }
 
 int hexaDigit2int(char h)
@@ -478,9 +575,12 @@ RegularExpression::BaseLexerTreeNode* createRepeat(ParseContext& ctx, RegularExp
 
 void yyerror(ParseContext& ctx, const char*s)
 {
-	std::string msg = "syntax error at row ";
-	msg += std::to_string(getPreviousLexerPosition());
-	addParsingErrorMessage(ctx, msg);
+	addErrorAtToken(ctx, "syntax error");
+}
+
+void addErrorAtToken(ParseContext& ctx, const std::string& msg)
+{
+	addParsingErrorMessage(ctx, msg + " at row " + std::to_string(getPreviousLexerPosition()));
 }
 
 void addParsingErrorMessage(ParseContext& ctx, const std::string& msg)

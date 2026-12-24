@@ -127,12 +127,12 @@ namespace NanoLexer
 		}
 
 		// Position of the end of the pattern starting a rule line: as in Lex, the first blank that is not
-		// escaped, quoted, inside a character class or between the braces of \p{...} or \P{...}. Inside a character class,
-		// '"' is an ordinary character.
+		// escaped, quoted, inside brackets at any depth or between the braces of \p{...} or \P{...}. Inside brackets,
+		// '"' is an ordinary character. A POSIX class ([:alnum:]) counts as any pair of brackets.
 		std::size_t patternEnd(const std::string& line)
 		{
 			bool quoted = false;
-			bool inClass = false;
+			int bracketDepth = 0;
 			for (std::size_t i = 0; i < line.size(); i++)
 			{
 				char c = line[i];
@@ -151,24 +151,15 @@ namespace NanoLexer
 							return close;
 					}
 				}
-				else if (c == '"' && !inClass)
+				else if (c == '"' && bracketDepth == 0)
 					quoted = !quoted;
 				else if (quoted)
 					continue;
-				else if (inClass)
-				{
-					if (c == ']')
-						inClass = false;
-					else if (c == '[' && i + 1 < line.size() && line[i + 1] == ':')	// [:alnum:] and the like
-					{
-						auto close = line.find(":]", i + 2);
-						if (close != std::string::npos)
-							i = close + 1;
-					}
-				}
 				else if (c == '[')
-					inClass = true;
-				else if (isBlank(c))
+					bracketDepth++;
+				else if (c == ']' && bracketDepth > 0)
+					bracketDepth--;
+				else if (isBlank(c) && bracketDepth == 0)
 					return i;
 			}
 			return line.size();

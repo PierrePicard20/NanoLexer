@@ -473,6 +473,8 @@ catch (const NanoLexerException& e)
 | `[abj-oZ]`      | Either `a`, `b`, any letter from `j` through `o`, or `Z` |
 | `[^A-Z]`        | Any character except those in the interval `A-Z` |
 | `[^A-Z\n]`      | Any character except an uppercase letter or a newline |
+| `[[a-z][0-9]_]` | Nested classes: the same as `[a-z0-9_]` |
+| `[A--B]`, `[A&&B]` | Difference: a character of the class `A` that is not in the class `B`; intersection: a character of both (see [Set operations](#set-operations)) |
 | `x*`            | Zero or more `x`'s. A match is never empty: the rule `x*` alone needs at least one `x` |
 | `x+`            | One or more `x`'s |
 | `x?`            | Zero or one `x` (optional) |
@@ -524,6 +526,31 @@ The classes can also appear inside a character set, mixed with characters and in
 Operators bind, from tightest to loosest: the postfix operators `*`, `+`, `?`, `{n}`, `{n,}`, `{n,m}`; then concatenation; then alternation `|`; then the trailing context `/` and the final `$`; then the initial `^`. So `ab|cb` is `(ab)|(cb)`, `if|else` is `(if)|(else)` and `ab*|c` is `(a(b*))|c`. A macro `{name}` is an atom, whatever its content: with `M` defined as `a|b`, `x{M}` is `x(a|b)`.
 
 > Earlier versions bound `|` tighter than concatenation: `ab|cb` meant `a(b|c)b`. A rule written for that precedence now matches other text, without any error: check the rules that have a sequence on one side of a `|`, and add parentheses where needed.
+
+### Set operations
+
+A bracketed class may contain others, at any depth, and two operators between classes: the difference `--` and the intersection `&&`.
+
+| Expression | Characters |
+|------------|------------|
+| `[[a-z]--[aeiou]]` | The lower-case consonants |
+| `[\p{L}--\p{sc=Greek}]` | The letters that are not Greek |
+| `[\p{ID_Continue}&&\p{ASCII}]` | `[0-9A-Za-z_]` |
+| `[\p{L}\p{Nd}--[aeiou]]` | The letters and digits but the five vowels |
+| `[^[a-z]--[aeiou]]` | Any character but a lower-case consonant |
+
+- **An operand is a class**: a bracketed class, a predefined class or a Unicode property class. A character or an interval is not one: write `[\w--[_]]`, not `[\w--_]`, and `[[a-z]--[aeiou]]`, not `[a-z--[aeiou]]` nor `[a-z--aeiou]`, which are errors.
+- **The operators have the same precedence and apply from left to right**: `[A--B&&C]` is `[[A--B]&&C]`, and `[A--B--C]` removes `B`, then `C`.
+- **Nothing may follow a right operand but another operator.** `[\p{L}--\p{Lu}\p{Nd}]` is an error, because it has two readings: "the letters but the upper-case ones, and the digits", or "the letters but the upper-case ones and the digits". Tools disagree on which one is right, so say it with brackets: `[[\p{L}--\p{Lu}]\p{Nd}]` or `[\p{L}--[\p{Lu}\p{Nd}]]`. A blank between brackets is a character: `[[a-z]--[x] ]` is an error too. Several classes *before* the first operator are allowed, since both readings agree there: they are the left operand.
+- **`^` applies to the result of the whole class**: `[^A--B]` is any character but those of `[A--B]`.
+- **An empty result is accepted**, without any message: a rule `[[a]--[a]]` never matches, as `\P{Any}`.
+- Inside brackets, `\-` and `\&` are the characters; a single `&` is an ordinary character too. Outside brackets and between quotes, `--` and `&&` are not operators.
+- The other operators of UTS #18, `||` (union) and `~~` (symmetric difference), do not exist: juxtaposition is the union, `~~` is two characters `~`, and an unescaped `|` between brackets is an error.
+- `[:name:]` between brackets is always a POSIX class: with an unknown name (`[[:alhpa:]]`), it is an error, not a nested class.
+
+> **Earlier versions read `&&` inside brackets as the character `&`.** `[&&]` and `[a-z&&b]` are now errors, but **`[\w&&\d]` changes meaning without any error**: it was a word character or `&`, and is now a digit. Write `\&` for the character: `[\w\&\d]`.
+>
+> `[:alpha:]` was not recognized: `[[:alpha:]]` was an error, and `[:alpha:]` outside other brackets was any of the characters `:`, `a`, `l`, `p`, `h`. It is now the class of the letters.
 
 ### Trailing context
 
@@ -651,7 +678,7 @@ Each is one character for the rules, `get()` and `unget()`. `getMatchString()` a
 - The predefined classes stay ASCII: `\d` is `[0-9]`, not `\p{Nd}` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)).
 - Before a Unicode identifier rule, many keywords make a large automaton: [`%keywords_table`](#keywords-in-a-table-keywords_table) shortens the lexer.
 
-Conformance to [UTS #18](https://www.unicode.org/reports/tr18/): RL1.2 (Properties), with the POSIX-compatible variant of RL1.2a (Compatibility Properties).
+Conformance to [UTS #18](https://www.unicode.org/reports/tr18/): RL1.2 (Properties), with the POSIX-compatible variant of RL1.2a (Compatibility Properties); RL1.3 (Subtraction and Intersection), where the operands are classes and a union after an operator must be bracketed (see [Set operations](#set-operations)).
 
 The tables are in `NanoLexer/UnicodeData.cpp`, generated by a Python 3 script that downloads the Unicode Character Database, or reads it from a directory with `--ucd DIR`:
 

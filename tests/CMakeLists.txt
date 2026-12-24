@@ -36,6 +36,7 @@ set (SRCS
 	QuotedStringTestCase.cpp
 	LargeSetTestCase.cpp
 	UnicodePropertyTestCase.cpp
+	SetOperationTestCase.cpp
 	)
 
 set (HEADERS
@@ -137,6 +138,7 @@ set (NL_LEXERS
 	NlLargeSetContexts
 	NlSmallSet
 	NlUnicodeIdentifier
+	NlSetOperations
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
