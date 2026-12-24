@@ -29,6 +29,7 @@ namespace
         generator.addExpression("\"/*\"", "commentStart")->setPushContext("comment");
         generator.addExpression("\\p{sc=Greek}[\\P{L}\\p{Any}]|\\p{ASCII}\\P{Assigned}", "properties");
         generator.addExpression("{D}+/(\\.|;)", "wordBeforeSign");
+        generator.addExpression("(?i:{D}k[a-c]\\u{E9})", "caseInsensitive");
         generator.newContext("comment");
         generator.addExpression("\"*/\"", "commentEnd")->setPopAction();
         generator.addExpression("\\W|[^\\*]", "commentChar");

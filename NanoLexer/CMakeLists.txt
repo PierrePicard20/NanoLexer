@@ -7,6 +7,7 @@ include_directories(${CMAKE_CURRENT_BINARY_DIR})
 set (CMAKE_INCLUDE_CURRENT_DIR ON)
 
 set(SRCS
+	CaseFolding.cpp
 	KeywordTables.cpp
 	LexerBuilder.cpp
 	LexerTreeNode.cpp
@@ -18,6 +19,7 @@ set(SRCS
 	)
 
 set (HEADERS
+	CaseFolding.h
 	KeywordTables.h
 	LexerBuilder.h
 	LexerTreeNode.h

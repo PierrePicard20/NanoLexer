@@ -171,17 +171,18 @@ namespace NanoLexer
 		return this;
 	}
 
+	bool LexerGenerator::findMacroTree(const std::string& name, bool caseInsensitive, RegularExpression::BaseLexerTreeNode*& tree)
+	{
+		auto macro = getMacro(name);
+		if (!macro)
+			return false;
+		tree = caseInsensitive ? macro->caseInsensitiveTree : macro->tree;
+		return true;
+	}
+
 	RegularExpression::BaseLexerTreeNode* LexerGenerator::parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree, bool* atLineStart)
 	{
-		// a macro reference resolves to a macro of this generator only
-		MacroLookup macros = [this](const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)
-		{
-			auto macro = getMacro(name);
-			if (!macro)
-				return false;
-			tree = macro->tree;
-			return true;
-		};
+		MacroLookup macros = std::bind_front(&LexerGenerator::findMacroTree, this);
 		ParseContext context(*arena, macros, postfixMsg, trailingTree != nullptr);
 		auto tree = parseString(expr.c_str(), context);
 		if (trailingTree)
@@ -190,6 +191,14 @@ namespace NanoLexer
 			*atLineStart = context.atLineStart;
 		addErrorMessages(context.errorMessages);
 		return tree;
+	}
+
+	RegularExpression::BaseLexerTreeNode* LexerGenerator::parseCaseInsensitive(const std::string& expr)
+	{
+		MacroLookup macros = std::bind_front(&LexerGenerator::findMacroTree, this);
+		ParseContext context(*arena, macros, "", false);
+		context.caseInsensitiveDepth = 1;
+		return parseString(expr.c_str(), context);
 	}
 
 	// class NanoLexer
@@ -215,8 +224,11 @@ namespace NanoLexer
 		postfixMsg += "'";
 		// parsed before the macro is added, so that a reference to itself is an unknown macro
 		auto tree = parse(expr, postfixMsg);
+		// what the macro matches in a group (?i:...) cannot be derived from its tree, where the classes are already computed
+		auto caseInsensitiveTree = parseCaseInsensitive(expr);
 		auto i = macros.emplace(name, Expression(name, expr, *this)).first;
 		i->second.tree = tree;
+		i->second.caseInsensitiveTree = caseInsensitiveTree;
 		return &i->second;
 	}
 
@@ -238,8 +250,11 @@ namespace NanoLexer
 	{
 		// typically a keyword
 		auto isLetter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
-		if (!expr.empty() && std::all_of(expr.begin(), expr.end(), isLetter))
-			return expr;
+		const std::string group = "(?i:";
+		const bool isGroup = expr.starts_with(group) && expr.ends_with(')');
+		const auto letters = isGroup ? expr.substr(group.size(), expr.size() - group.size() - 1) : expr;
+		if (!letters.empty() && std::all_of(letters.begin(), letters.end(), isLetter))
+			return letters;
 		return "";
 	}
 
@@ -498,11 +513,19 @@ namespace NanoLexer
 					// before the end marker is added to the tree
 					RegularExpression::KeywordCandidate candidate{ id, expr.first };
 					auto isLineEnd = dynamic_cast<RegularExpression::LineEndNode*>(trailingTree) != nullptr;
-					candidate.text = RegularExpression::singleText(tree);
-					if (candidate.text && trailingTree && !isLineEnd)
+					auto written = RegularExpression::writtenText(tree);
+					if (written && trailingTree && !isLineEnd)
 					{
-						auto trailingText = RegularExpression::singleText(trailingTree);
-						candidate.text = trailingText ? std::optional<std::u32string>(*candidate.text + *trailingText) : std::nullopt;
+						auto trailing = RegularExpression::writtenText(trailingTree);
+						if (trailing)
+							written = { written->text + trailing->text, written->caseInsensitive || trailing->caseInsensitive };
+						else
+							written.reset();
+					}
+					if (written)
+					{
+						candidate.text = written->text;
+						candidate.caseInsensitive = written->caseInsensitive;
 					}
 					candidate.push = expr.second.getAction() == ActionOnMatch::push;
 					candidate.trailingContext = trailingTree && !isLineEnd;

@@ -534,8 +534,8 @@ namespace RegularExpression
     ///////////////////////////////////////////////////////////////
     //	class LeafNode
 
-	LeafNode::LeafNode(Arena& arena, const Set* i)
-        :CharValueNode(arena), m_Val(i)
+	LeafNode::LeafNode(Arena& arena, const Set* i, std::optional<CHARSET_TYPE> written)
+        :CharValueNode(arena), m_Val(i), m_written(written)
 	{
 	}
 
@@ -551,7 +551,7 @@ namespace RegularExpression
 
     BaseLexerTreeNode* LeafNode::clone(Arena& arena) const
     {
-        return arena.make<LeafNode>(arena, m_Val->clone(arena));
+        return arena.make<LeafNode>(arena, m_Val->clone(arena), m_written);
     }
 
     bool LeafNode::operator==(const CharValueNode & node) const

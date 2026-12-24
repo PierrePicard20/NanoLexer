@@ -31,39 +31,43 @@ namespace RegularExpression
         }
     }
 
-    std::optional<std::u32string> singleText(const BaseLexerTreeNode* node)
+    std::optional<WrittenText> writtenText(const BaseLexerTreeNode* node)
     {
         if (dynamic_cast<const LineEndNode*>(node))
             return std::nullopt;
         if (auto leaf = dynamic_cast<const LeafNode*>(node))
         {
-            auto c = singleCharacter(leaf->getVal());
-            return c ? std::optional<std::u32string>(std::u32string(1, *c)) : std::nullopt;
+            if (auto c = singleCharacter(leaf->getVal()))
+                return WrittenText{ std::u32string(1, *c) };
+            if (auto c = leaf->getWritten())
+                return WrittenText{ std::u32string(1, *c), true };
+            return std::nullopt;
         }
         if (auto range = dynamic_cast<const RangeNode*>(node))
         {
             auto c = singleCharacter(range->getVal());
-            return c ? std::optional<std::u32string>(std::u32string(1, *c)) : std::nullopt;
+            return c ? std::optional<WrittenText>(WrittenText{ std::u32string(1, *c) }) : std::nullopt;
         }
         if (dynamic_cast<const EmptyNode*>(node))
-            return std::u32string();
+            return WrittenText();
         if (auto concat = dynamic_cast<const ConcatNode*>(node))
         {
-            std::u32string text;
+            WrittenText whole;
             for (const auto* child : concat->getChildren())
             {
-                auto part = singleText(child);
+                auto part = writtenText(child);
                 if (!part)
                     return std::nullopt;
-                text += *part;
+                whole.text += part->text;
+                whole.caseInsensitive |= part->caseInsensitive;
             }
-            return text;
+            return whole;
         }
         if (auto alternation = dynamic_cast<const OrNode*>(node))
         {
             // a group (r) may be an alternation of one
             if (alternation->getChildren().size() == 1)
-                return singleText(alternation->getChildren().front());
+                return writtenText(alternation->getChildren().front());
         }
         return std::nullopt;
     }
@@ -133,7 +137,9 @@ namespace RegularExpression
             assert(byId.count(*hostId));    // every rule of the context is a candidate
             const auto& host = *byId.at(*hostId);
             std::string reason;
-            if (auto own = obstacle(rule); !own.empty())
+            if (rule.caseInsensitive)
+                reason = "it is case-insensitive";
+            else if (auto own = obstacle(rule); !own.empty())
                 reason = "it has " + own;
             else if (!isPrintableAscii(*rule.text))
                 reason = "its text has a character outside printable ASCII";

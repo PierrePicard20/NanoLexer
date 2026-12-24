@@ -6,8 +6,8 @@
 #include "LexerTreeNode.h"
 
 // Looks up a macro of the generator whose expression is parsed. Returns false if the macro is unknown; otherwise sets
-// 'tree' to the macro's tree.
-using MacroLookup = std::function<bool(const std::string& name, RegularExpression::BaseLexerTreeNode*& tree)>;
+// 'tree' to the macro's tree, the one it has in a group (?i:...) if 'caseInsensitive'.
+using MacroLookup = std::function<bool(const std::string& name, bool caseInsensitive, RegularExpression::BaseLexerTreeNode*& tree)>;
 
 // All the state of one parse, passed to the pure Bison parser. Only the Flex scanner keeps global state (its position,
 // start condition, between quotes or brackets, and buffer), reset at the start of each parse.
@@ -22,6 +22,9 @@ struct ParseContext
 	const MacroLookup&			macros;			// used only during the parse: the parser keeps no macro afterwards
 	std::string					postfixMsg;		// appended to each error message
 	const bool					isRule;			// false for a macro, where the anchor '^', the trailing context operator '/' and a final '$' are errors
+	// number of groups (?i:...) open around what the parser builds; starts at 1 when the whole expression is parsed as in such
+	// a group. Counted by the parser, not by the scanner, which may be one token ahead
+	int							caseInsensitiveDepth = 0;
 	std::size_t					length = 0;		// of the expression parsed
 	std::size_t					readLength = 0;	// read by the scanner so far, up to the end of the current token
 	std::vector<std::string>	errorMessages;	// of this parse

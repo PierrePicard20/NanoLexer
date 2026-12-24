@@ -368,6 +368,8 @@ A rule is a *keyword* when it matches a single text (`if`, `"if"`, `char16_t`), 
 - its text is printable ASCII (from space to `~`): such a character is one code unit whatever `CharT`, and it is never a line end, so the table finds the text whatever the options of the lexer;
 - neither it nor its host rule has a push, a trailing context or an anchor (`^`, `$`). The keyword may have an action.
 
+A case-insensitive rule (`(?i:if)`, see [Case-insensitive groups](#case-insensitive-groups)) matches several texts: it is not put in a table, and nanolex says so with the information message below.
+
 A lexer may have several host rules (`[a-z]+` for `if`, `[A-Z]+` for `END`), each with its keywords; the generated lexer keeps them in a single table, looked up only after a match of a host rule (a rule `r$` at the end of the input may match the text of a keyword: it is not looked up). Only the main context has keyword tables. A keyword that has a host rule but cannot be put in its table stays in the automaton, and nanolex prints an information message at its line, with the reason (`file.nl(4): info: ...`): not a warning, `-Werror` ignores it. With the library, `LexerGenerator::getInfos()` lists them after `generateLexer()`. `getDebugString()` shows each table after the states of the main context: `keywords(3):if->1,while->2;` (the id of the host rule, then each keyword and its id).
 
 ---
@@ -490,6 +492,7 @@ catch (const NanoLexerException& e)
 | `\u{4E2D}`, `\x{4E2D}` | Code point U+4E2D: 1 to 6 hex digits, at most `10FFFF` (see [Unicode](#unicode)) |
 | `é`             | A non-ASCII character, written in UTF-8: one code point (see [Unicode](#unicode)) |
 | `(r)`           | Match the expression `r` |
+| `(?i:r)`        | Match the expression `r` without regard to case (see [Case-insensitive groups](#case-insensitive-groups)) |
 | `ab`            | Concatenation: `a` followed by `b` |
 | `a\|b`          | Alternative: either `a` or `b` |
 | `r/s`           | `r`, only when it is followed by `s` (see [Trailing context](#trailing-context)) |
@@ -551,6 +554,26 @@ A bracketed class may contain others, at any depth, and two operators between cl
 > **Earlier versions read `&&` inside brackets as the character `&`.** `[&&]` and `[a-z&&b]` are now errors, but **`[\w&&\d]` changes meaning without any error**: it was a word character or `&`, and is now a digit. Write `\&` for the character: `[\w\&\d]`.
 >
 > `[:alpha:]` was not recognized: `[[:alpha:]]` was an error, and `[:alpha:]` outside other brackets was any of the characters `:`, `a`, `l`, `p`, `h`. It is now the class of the letters.
+
+### Case-insensitive groups
+
+`(?i:r)` matches `r` without regard to case. It is a group as `(r)`: it may be a whole rule or a part of one, and only its inside is affected.
+
+```
+(?i:select)                 %name select
+(?i:"end-if")               %name endIf
+0(?i:x[0-9a-f]+)            %name hexNumber
+```
+
+- **Each character is closed under case**, however it is written (`a`, `\x61`, `\u{E9}`, in a quoted string): `(?i:if)` is `[iI][fF]`. So are the characters and the intervals inside brackets: `(?i:[a-e_])` is `[a-eA-E_]`.
+- **The predefined classes and `\p{...}` are not**: `(?i:[[:lower:]])` is `[a-z]`, `(?i:\p{Lu})` is `\p{Lu}`.
+- The closure comes before the complements and the [set operations](#set-operations): `(?i:[^a])` is `[^aA]`, `(?i:[[a-z]--[aeiou]])` is `[[a-zA-Z]--[aeiouAEIOU]]`.
+- **A macro used in a group is case-insensitive there**, as if its text were written in the group: `(?i:{KW})`. Elsewhere the same macro stays case-sensitive.
+- Two characters are equivalent when Unicode gives them the same simple case folding, but **an ASCII character is never equivalent to a non-ASCII one**: `(?i:é)` matches `É`, `(?i:σ)` matches `Σ` and `ς`, but `(?i:s)` does not match `ſ` (U+017F) and `(?i:k)` does not match the Kelvin sign (U+212A). Otherwise `ſelect` would be the keyword `select` (see [ADR 0007](docs/adr/0007-case-insensitivity-separates-ascii.md)).
+- One character always matches one character: `(?i:ß)` matches `ẞ`, not `SS`. The Turkish `İ` and `ı` are equivalent to no other letter.
+- A rule without name that is a group of ASCII letters only gets these letters as its name, as written: `(?i:select)` is `select_`, `(?i:SELECT)` is `SELECT_`. So `select` and `(?i:select)` in the same context need a `%name` for one of them. Any other rule with a group gets `_lexeme_N`.
+- `^`, `/` and the final `$` are written outside the group: `^(?i:rem)`, `(?i:end)$`.
+- The other forms of other tools, `(?i)`, `(?-i:r)` and `(?:r)`, do not exist: they are syntax errors.
 
 ### Trailing context
 
@@ -678,7 +701,7 @@ Each is one character for the rules, `get()` and `unget()`. `getMatchString()` a
 - The predefined classes stay ASCII: `\d` is `[0-9]`, not `\p{Nd}` (see [ADR 0004](docs/adr/0004-predefined-classes-stay-ascii.md)).
 - Before a Unicode identifier rule, many keywords make a large automaton: [`%keywords_table`](#keywords-in-a-table-keywords_table) shortens the lexer.
 
-Conformance to [UTS #18](https://www.unicode.org/reports/tr18/): RL1.2 (Properties), with the POSIX-compatible variant of RL1.2a (Compatibility Properties); RL1.3 (Subtraction and Intersection), where the operands are classes and a union after an operator must be bracketed (see [Set operations](#set-operations)).
+Conformance to [UTS #18](https://www.unicode.org/reports/tr18/): RL1.2 (Properties), with the POSIX-compatible variant of RL1.2a (Compatibility Properties); RL1.3 (Subtraction and Intersection), where the operands are classes and a union after an operator must be bracketed (see [Set operations](#set-operations)). RL1.5 (Simple Loose Matches) is not claimed: [case-insensitive groups](#case-insensitive-groups) use the simple case folding, but never relate an ASCII character to a non-ASCII one.
 
 The tables are in `NanoLexer/UnicodeData.cpp`, generated by a Python 3 script that downloads the Unicode Character Database, or reads it from a directory with `--ucd DIR`:
 

@@ -437,12 +437,16 @@ namespace RegularExpression
     class LeafNode : public CharValueNode
     {
         const Set*		m_Val;
+        std::optional<CHARSET_TYPE> m_written;
     public:
-		LeafNode(Arena& arena, const Set* i);
+		// 'written': the character of the expression this node stands for, if it is one. A case-insensitive character
+		// has several values.
+		LeafNode(Arena& arena, const Set* i, std::optional<CHARSET_TYPE> written = std::nullopt);
         // Stands for an expression that could not be parsed, whose error is reported: it matches nothing.
         static LeafNode* makeInvalid(Arena& arena);
 
         inline const Set* getVal() const { return m_Val; }
+        inline std::optional<CHARSET_TYPE> getWritten() const { return m_written; }
 
         virtual void computeNextPos() override;
         virtual void computeFirstPos() override;

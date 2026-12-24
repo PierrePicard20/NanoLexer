@@ -162,6 +162,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 <CLASS>"--"						{prevRowPosition = rowPosition;rowPosition+=yyleng; return _DIFFERENCE_;}
 <CLASS>"&&"						{prevRowPosition = rowPosition;rowPosition+=yyleng; return _INTERSECTION_;}
 <CLASS>\"						{prevRowPosition = rowPosition;rowPosition++; yylval.character = '"'; return _CHAR_;}
+<INITIAL>"(?i:"					{prevRowPosition = rowPosition;rowPosition+=yyleng; return _CASE_INSENSITIVE_;}
 <INITIAL>\[						{prevRowPosition = rowPosition;rowPosition++; bracketDepth = 1; BEGIN(CLASS); return '[';}
 {SpecialCharacter}		        {prevRowPosition = rowPosition;rowPosition++; yylval.character = yytext[0]; return yytext[0];}
 \$								{prevRowPosition = rowPosition;rowPosition++; yylval.character = '$'; return (ctx.readLength == ctx.length)?_LINE_END_:_CHAR_;	/* the anchor: only the last character */}

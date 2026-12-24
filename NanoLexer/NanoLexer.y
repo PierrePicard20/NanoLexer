@@ -18,6 +18,7 @@
 
 #include "../../NanoLexer/LexerTreeNode.h"
 #include "../../NanoLexer/shared.h"
+#include "../../NanoLexer/CaseFolding.h"
 
 void initLexer();
 int getPreviousLexerPosition();
@@ -41,6 +42,9 @@ RegularExpression::MultiInterval* charsetOf(ParseContext& ctx, const RegularExpr
 // adds the characters of 'added' to 'set', and returns it
 RegularExpression::MultiInterval* extend(RegularExpression::MultiInterval* set, const RegularExpression::MultiInterval* added);
 
+// the set of a character or an interval written in the expression: with its case equivalents inside a group (?i:...)
+RegularExpression::MultiInterval* writtenSet(ParseContext& ctx, const RegularExpression::Interval& interval);
+
 // the text of an operator between classes: "--" or "&&"
 std::string toString(RegularExpression::Set::Operation op);
 
@@ -60,6 +64,7 @@ void addErrorAtToken(ParseContext& ctx, const std::string& msg);
 %token <character> _CHAR_
 %token _MACRO_
 %token _PREFIX_
+%token _CASE_INSENSITIVE_	/* (?i: */
 %token _LINE_END_	/* a '$' ending the expression; any other one is a _CHAR_ */
 
 // character sets
@@ -229,9 +234,7 @@ postfix :
 atom :
   single_char
     {
-		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
-		multiInterval->addInterval(*$1);
-		$$ = built(ctx, ctx.arena.make<RegularExpression::LeafNode>(ctx.arena, multiInterval));
+		$$ = built(ctx, ctx.arena.make<RegularExpression::LeafNode>(ctx.arena, writtenSet(ctx, *$1), $1->getMin()));
 	}
 | class_char
     {
@@ -258,6 +261,8 @@ atom :
 		$$ = built(ctx, range);
     }
 | '(' alternation ')'						{ $$ = $2; }
+| _CASE_INSENSITIVE_						{ ctx.caseInsensitiveDepth++; }
+      alternation ')'						{ ctx.caseInsensitiveDepth--; $$ = $3; }
 | _MACRO_ 									{ $$ = built(ctx, findMacro(ctx)); }
 ;
 
@@ -386,18 +391,8 @@ class_operand :
 ;
 
 interval :
-  set_char
-    {
-		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
-		multiInterval->addInterval(*$1);
-		$$ = multiInterval;
-	}
-| set_char '-' set_char
-	{
-		auto multiInterval = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
-		multiInterval->addInterval(RegularExpression::Interval($1->getMin(), $3->getMin()));
-		$$ = multiInterval;
-	}
+  set_char							{ $$ = writtenSet(ctx, *$1); }
+| set_char '-' set_char				{ $$ = writtenSet(ctx, RegularExpression::Interval($1->getMin(), $3->getMin())); }
 ;
 
 %%
@@ -434,6 +429,15 @@ RegularExpression::MultiInterval* extend(RegularExpression::MultiInterval* set, 
 	return set;
 }
 
+RegularExpression::MultiInterval* writtenSet(ParseContext& ctx, const RegularExpression::Interval& interval)
+{
+	auto set = ctx.arena.make<RegularExpression::MultiInterval>(ctx.arena);
+	set->addInterval(interval);
+	if (ctx.caseInsensitiveDepth > 0)
+		RegularExpression::addCaseEquivalents(*set, interval);
+	return set;
+}
+
 std::string toString(RegularExpression::Set::Operation op)
 {
 	return (op == RegularExpression::Set::Operation::Difference) ? "--" : "&&";
@@ -459,7 +463,7 @@ int hexaDigit2int(char h)
 RegularExpression::BaseLexerTreeNode* findMacro(ParseContext& ctx)
 {
 	RegularExpression::BaseLexerTreeNode* tree = nullptr;
-	if (ctx.macros(ctx.macroName, tree))
+	if (ctx.macros(ctx.macroName, ctx.caseInsensitiveDepth > 0, tree))
 	{
 		return tree->clone(ctx.arena);
 	}

@@ -126,6 +126,34 @@ TEST(KeywordsTableTest, KeywordWithActionIsFolded) {
     ASSERT_EQ("keywords(2):if->1;\n", keywordLines(generated.debug));
 }
 
+// A rule written with a group (?i:...) matches several texts: it stays in the automaton, with a message when a later rule
+// matches its text as written.
+TEST(KeywordsTableTest, CaseInsensitiveKeywordIsNotFolded) {
+    const std::string message = notFolded + "it is case-insensitive";
+    auto generated = generate({ { "(?i:if)" }, { "e(?i:nd)", "end" }, { "do" }, { "[a-z]+", "id" } });
+    ASSERT_EQ("keywords(4):do->3;\n", keywordLines(generated.debug));
+    ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + message, "end: rule 'end'" + message }), generated.infos);
+    // the text as written, in upper case
+    ASSERT_EQ(1u, generate({ { "(?i:IF)" }, { "[A-Z]+", "id" } }).infos.size());
+    // no later rule matches it, or a rule before does
+    ASSERT_TRUE(generate({ { "(?i:IF)" }, { "[a-z]+", "id" } }).infos.empty());
+    ASSERT_TRUE(generate({ { "[a-z]+", "id" }, { "(?i:if)" }, { "\\w+", "word" } }).infos.empty());
+    // written by hand: not a keyword
+    ASSERT_TRUE(generate({ { "[iI][fF]", "if" }, { "[a-z]+", "id" } }).infos.empty());
+}
+
+// No character of the group has a case: a single text.
+TEST(KeywordsTableTest, GroupMatchingASingleTextIsFolded) {
+    auto generated = generate({ { "(?i:123)", "n" }, { "[0-9]+", "digits" } });
+    ASSERT_EQ("keywords(2):123->1;\n", keywordLines(generated.debug));
+    ASSERT_TRUE(generated.infos.empty());
+}
+
+// A case-insensitive rule may be a host rule.
+TEST(KeywordsTableTest, CaseInsensitiveHostRule) {
+    ASSERT_EQ("keywords(2):if->1;\n", keywordLines(generate({ { "if" }, { "(?i:if|do)", "any" } }).debug));
+}
+
 // Each host rule has its own table.
 TEST(KeywordsTableTest, SeveralHostRules) {
     auto generated = generate({ { "if" }, { "END" }, { "[a-z]+", "lower" }, { "while" }, { "[A-Z]+", "upper" }, { "BEGIN" } });

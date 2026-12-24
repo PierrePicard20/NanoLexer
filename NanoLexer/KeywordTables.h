@@ -9,10 +9,17 @@ namespace RegularExpression
 {
     class BaseLexerTreeNode;
 
-    // The only text a regular expression matches, or nothing when it may match several texts (or none). Recognizes
-    // sequences of single characters, however they are written: if, "if", i(f), [i]f. Conservative: an expression
-    // matching one text in a less direct way (a|a) is said to match several.
-    std::optional<std::u32string> singleText(const BaseLexerTreeNode* node);
+    // The text of a regular expression that is a sequence of single characters.
+    struct WrittenText
+    {
+        std::u32string  text;                       // as written: "If" for (?i:If)
+        bool            caseInsensitive = false;    // also matches case equivalents of 'text'; else 'text' only
+    };
+
+    // The text of a regular expression, or nothing when it is not a sequence of single characters, however they are
+    // written: if, "if", i(f), [i]f, (?i:if). Conservative: an expression matching one text in a less direct way (a|a)
+    // has none.
+    std::optional<WrittenText> writtenText(const BaseLexerTreeNode* node);
 
     // The ids of the rules matching exactly 'text', in increasing order, read on the positions of 'root', the tree of a
     // context (each rule ending with its EndNode), whose first, last and next positions are computed. A rule r/s
@@ -24,8 +31,10 @@ namespace RegularExpression
     {
         int         id;
         std::string name;
-        // the only text matched by the rule (r s for a rule r/s, r for a rule r$), if it matches only one
+        // the text of the rule (r s for a rule r/s, r for a rule r$), if it has one (see writtenText()): the only one it
+        // matches, unless 'caseInsensitive'
         std::optional<std::u32string> text;
+        bool        caseInsensitive = false;
         bool        push = false;
         bool        trailingContext = false;    // a rule r/s
         bool        lineEnd = false;            // a rule r$
@@ -42,6 +51,7 @@ namespace RegularExpression
     // Chooses the keywords of the main context whose tree is 'root' and whose rules are 'rules'. Computes the
     // positions of 'root'. A rule matching a single text w is folded into the first rule after it matching w, its host
     // rule, when no rule before it matches w, w is printable ASCII, and neither the rule nor its host has a push, a
-    // trailing context or an anchor. A rule that could have a host but is not folded gets an information message.
+    // trailing context or an anchor. A case-insensitive rule is never folded. A rule that could have a host but is not
+    // folded gets an information message.
     KeywordFolding foldKeywords(BaseLexerTreeNode& root, const std::vector<KeywordCandidate>& rules);
 }

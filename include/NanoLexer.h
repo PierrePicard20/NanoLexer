@@ -74,6 +74,7 @@ namespace NanoLexer
 			ActionOnMatch	action;	// default is none
 			std::string		pushedContext;	// valid only when action==ActionOnMatch::push
 			RegularExpression::BaseLexerTreeNode*	tree = nullptr;	// parsed 'expr', in the generator's arena; incomplete after a syntax error
+			RegularExpression::BaseLexerTreeNode*	caseInsensitiveTree = nullptr;	// of a macro: 'expr' parsed as in a group (?i:...); null for a rule
 			RegularExpression::BaseLexerTreeNode*	trailingTree = nullptr;	// of a rule r/s: its 's', 'tree' being its 'r'; of a rule r$: the line end; else null
 			const RegularExpression::GiveBack*	giveBack = nullptr;	// how 's' is given back, in the arena; set with 'trailingTree'
 			bool	atLineStart = false;	// rule ^r, 'tree' being its 'r'
@@ -86,8 +87,12 @@ namespace NanoLexer
 		LexerGenerator& operator=(const LexerGenerator&) = delete;
 
 		// Create a new expression associated with the current context. 'name' is the lexeme name (Lexeme enum element
-		// 'name_'); when empty, an expression made only of letters is its own name ("if" gives 'if_'), any other gets
-		// '_lexeme_N', N counting the expressions added so far. A name is unique within a context.
+		// 'name_'); when empty, an expression made only of letters is its own name ("if" gives 'if_'), "(?i:letters)" is
+		// named after its letters as written ("(?i:Select)" gives 'Select_'), any other gets '_lexeme_N', N counting the
+		// expressions added so far. A name is unique within a context.
+		// "(?i:r)" matches 'r' without regard to case: each character and interval of 'r' also matches the characters with
+		// the same simple case folding (an ASCII and a non-ASCII character are never equivalent); the predefined classes
+		// and \p{...} are unchanged.
 		// "r/s" matches 'r' only when it is followed by 's', which is not part of the lexeme and is read again by the
 		// next match ('\/', "/" between quotes or '/' inside brackets is an ordinary character).
 		// "r$" matches 'r' only at the end of a line or of the input ('$' is an ordinary character when it is not the last
@@ -96,8 +101,9 @@ namespace NanoLexer
 		// expression is an ordinary character; elsewhere in an expression, an unescaped '^' is an error).
 		Expression* addExpression(const std::string& expr, const std::string& name="");
 
-		// Name generated for an unnamed expression whose name does not depend on its position: the expression itself
-		// when it is made only of letters, else empty (the expression gets '_lexeme_N').
+		// Name generated for an unnamed expression whose name does not depend on its position: the letters of an
+		// expression made only of letters, or of a case-insensitive group of letters only, "(?i:letters)"; else empty (the
+		// expression gets '_lexeme_N').
 		static std::string lettersOnlyName(const std::string& expr);
 		// True for the names of the predefined lexemes ('eof', 'unknown'), already elements of the Lexeme enum.
 		static bool isPredefinedLexemeName(const std::string& name);
@@ -291,11 +297,18 @@ namespace NanoLexer
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
 
+		// Sets 'tree' to the tree of a macro of this generator, the one it has in a group (?i:...) if 'caseInsensitive'.
+		// Returns false if the macro is unknown.
+		bool findMacroTree(const std::string& name, bool caseInsensitive, RegularExpression::BaseLexerTreeNode*& tree);
+
 		// Parses 'expr', resolving macro references with this generator's macros; syntax errors are added to the
 		// error messages, suffixed with 'postfixMsg'. Never returns null. 'trailingTree' receives the
 		// trailing context of a rule, or null if it has none; without it (a macro), an anchor or a trailing context is an error.
 		// 'atLineStart', if given, tells whether the rule starts with the anchor '^'.
 		RegularExpression::BaseLexerTreeNode* parse(const std::string& expr, const std::string& postfixMsg, RegularExpression::BaseLexerTreeNode** trailingTree = nullptr, bool* atLineStart = nullptr);
+
+		// Parses the expression of a macro as in a group (?i:...). Reports no error: parse() has reported them.
+		RegularExpression::BaseLexerTreeNode* parseCaseInsensitive(const std::string& expr);
 
 		void closeContext();
 	};

@@ -14,7 +14,7 @@
 
 **Lexeme**: a unit of text reported by the lexer: matched by a main-context rule, possibly extended or shortened by its action.
 
-**Lexeme name**: the identifier of a main-context rule's lexeme, or of a declared lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
+**Lexeme name**: the identifier of a main-context rule's lexeme, or of a declared lexeme; the `Lexeme` enum element is the name followed by `_`. Given explicitly (`%name` on a rule, or the name argument of `addExpression`), otherwise generated: the expression itself when it is made only of letters (typically a keyword: `if` gives `if_`), the letters of a case-insensitive group made only of letters (`(?i:if)` gives `if_`), else `_lexeme_N`. Rules of a pushed context are named the same way (without `%name`), though they produce no lexeme. A name is unique within its context.
 
 **Declared lexeme**: a lexeme name with no rule, that an action reports for the text its rule matched with `accept()` (for example a JavaScript regex, matched by the rule of `/`). Declared by `%lexeme` or `declareLexeme()`. It belongs to no context.
 
@@ -53,6 +53,9 @@ _Avoid_: reserved word
 _Avoid_: Unicode category (only one of the properties)
 
 **Set operation**: inside brackets, the difference `A--B` or the intersection `A&&B` of two classes, its operands: bracketed (nested), predefined or Unicode property classes, never a character or an interval.
+
+**Case-insensitive group**: the part `(?i:r)` of a regular expression, where each character and each interval written also matches its case equivalents. Two characters are case equivalents when they have the same simple case folding in Unicode, and are both ASCII or both not. Predefined and Unicode property classes are unchanged there.
+_Avoid_: caseless, flag
 
 **Trailing context**: the part `s` of a rule `r/s`: text that must follow `r` for the rule to match, but that is not part of the lexeme and is read again by the next match. Unrelated to a *context*, which is a set of rules.
 

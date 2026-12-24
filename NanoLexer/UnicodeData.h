@@ -2,8 +2,8 @@
 
 #include <span>
 
-// The tables of the Unicode Character Database used by UnicodeProperties.cpp, defined by UnicodeData.cpp, which
-// tools/generateUnicodeData.py generates.
+// The tables of the Unicode Character Database used by UnicodeProperties.cpp and CaseFolding.cpp, defined by
+// UnicodeData.cpp, which tools/generateUnicodeData.py generates.
 namespace UnicodeData
 {
 	struct Range
@@ -25,6 +25,13 @@ namespace UnicodeData
 		const char* id;
 	};
 
+	// Two different code points with the same simple case folding, both ASCII or both not.
+	struct CaseEquivalent
+	{
+		char32_t character;
+		char32_t equivalent;
+	};
+
 	extern const char* const version;	// of Unicode
 
 	extern const std::span<const Alias> propertyAliases;		// of the properties taking a value: gc, sc, scx
@@ -36,4 +43,6 @@ namespace UnicodeData
 	extern const std::span<const NamedSet> generalCategories;
 	extern const std::span<const NamedSet> scripts;
 	extern const std::span<const NamedSet> scriptExtensions;
+
+	extern const std::span<const CaseEquivalent> caseEquivalents;	// sorted by character: one entry per ordered pair
 }
