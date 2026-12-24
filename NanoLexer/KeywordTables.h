@@ -60,13 +60,15 @@ namespace RegularExpression
         std::vector<std::pair<int, std::string>>    infos;      // rule id => why the rule stays in the automaton
     };
 
-    // Chooses the keywords of the main context whose tree is 'root' and whose rules are 'rules', by increasing id. Computes
-    // the positions of 'root'. A rule matching a single text, or a text and all its case variants, is folded into its host
-    // rule, the first rule after it that matches the text and stays in the automaton, when:
+    // Chooses the keywords of the main context whose tree is 'root' and whose rules are 'rules', by increasing id, without
+    // its hidden rules (see LexerContext::findHiddenRules()). Computes the positions of 'root'. A rule
+    // matching a single text, or a text and all its case variants, is folded into its host rule, the first rule after it
+    // that matches the text and stays in the automaton, when:
     // - the text is printable ASCII;
     // - neither the rule nor its host has a push, a trailing context or an anchor;
     // - every case variant has this same host rule;
     // - no rule before it that stays in the automaton matches one of the variants.
-    // A rule that could have a host but is not folded gets an information message, unless it is never accepted.
+    // A rule that could have a host but is not folded gets an information message, unless rules before it match all
+    // its texts, their anchors being ignored: (?i:do) after ^[a-zA-Z]+ is accepted in the middle of a line, but gets none.
     KeywordFolding foldKeywords(BaseLexerTreeNode& root, const std::vector<KeywordCandidate>& rules);
 }

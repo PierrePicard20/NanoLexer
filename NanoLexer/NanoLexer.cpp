@@ -79,6 +79,17 @@ namespace
 
 	const char* mainContextName = "main_context";
 
+	// The warning on a hidden rule. 'acceptedNames' are the names of the rules accepted in its place, in order of priority.
+	std::string hiddenRuleMessage(const std::string& name, const std::vector<std::string>& acceptedNames)
+	{
+		std::string names;
+		for (const auto& accepted : acceptedNames)
+			names += (names.empty() ? "'" : ", '") + accepted + "'";
+		const bool several = acceptedNames.size() > 1;
+		return "rule '" + name + "' is removed from the automaton: it is never accepted, the " + (several ? "rules " : "rule ") + names
+			+ " before it " + (several ? "match" : "matches") + " all its texts";
+	}
+
 	// A keyword text (printable ASCII) as the content of a C++ string literal.
 	std::string toCppLiteral(const std::u32string& text)
 	{
@@ -594,6 +605,35 @@ namespace NanoLexer
 					plainTrees.push_back(concatNode);
 				id++;
 			}
+			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, giveBacks, *arena));
+			assert(pair.second);
+			auto* lexerContext = pair.first->second.get();
+			lexerContext->setExpRegList(expRegTrees, plainTrees);
+			auto removeRules = [&](const std::set<int>& ids) {
+				std::set<RegularExpression::BaseLexerTreeNode*> removedTrees;
+				for (size_t i = 0; i < treeIds.size(); i++)
+					if (ids.count(treeIds[i]))
+						removedTrees.insert(expRegTrees[i]);
+				auto isRemoved = [&](RegularExpression::BaseLexerTreeNode* tree) { return removedTrees.count(tree) > 0; };
+				std::erase_if(expRegTrees, isRemoved);
+				std::erase_if(plainTrees, isRemoved);
+				std::erase_if(treeIds, [&](int treeId) { return ids.count(treeId) > 0; });
+			};
+			// The hidden rules leave the automaton first, so that the keywords are chosen without them. For them alone, it
+			// is not built again: its minimization leaves no trace of them.
+			std::set<int> hiddenIds;
+			const int firstId = id - (int)expressions.size();
+			for (const auto& [hiddenId, acceptedIds] : lexerContext->findHiddenRules())
+			{
+				hiddenIds.insert(hiddenId);
+				keywordCandidates.erase(hiddenId);
+				std::vector<std::string> acceptedNames;
+				for (auto acceptedId : acceptedIds)
+					acceptedNames.push_back(expressions[acceptedId - firstId].first);
+				const auto& name = expressions[hiddenId - firstId].first;
+				warnings.push_back({ isMainContext ? "" : contextName, name, hiddenRuleMessage(name, acceptedNames) });
+			}
+			removeRules(hiddenIds);
 			// the keywords of a table leave the automaton
 			if (isMainContext && keywordsTable && !expRegTrees.empty())
 			{
@@ -604,23 +644,20 @@ namespace NanoLexer
 				for (const auto& [ruleId, message] : folding.infos)
 					infos.push_back({ keywordCandidates.at(ruleId).name, message });
 				keywordTables = std::move(folding.tables);
-				std::set<RegularExpression::BaseLexerTreeNode*> foldedTrees;
+				std::set<int> foldedIds;
 				for (const auto& [hostId, keywordIds] : keywordTables)
-					for (auto keywordId : keywordIds)
-						foldedTrees.insert(expRegTrees[std::find(treeIds.begin(), treeIds.end(), keywordId) - treeIds.begin()]);
-				auto isFolded = [&](RegularExpression::BaseLexerTreeNode* tree) { return foldedTrees.count(tree) > 0; };
-				expRegTrees.erase(std::remove_if(expRegTrees.begin(), expRegTrees.end(), isFolded), expRegTrees.end());
-				plainTrees.erase(std::remove_if(plainTrees.begin(), plainTrees.end(), isFolded), plainTrees.end());
+					foldedIds.insert(keywordIds.begin(), keywordIds.end());
+				if (!foldedIds.empty())
+				{
+					removeRules(foldedIds);
+					lexerContext->setExpRegList(expRegTrees, plainTrees);
+				}
 			}
 			if (!isMainContext && expressions.empty())
 				addErrorMessage("Context '" + contextName + "' has no rule");
 			// a pushed context returns to its caller only through a pop rule: without one, it can only fail
 			else if (!isMainContext && popIds.empty())
 				addErrorMessage("Context '" + contextName + "' has no pop rule (setPopAction())");
-			auto pair = contexts.emplace(contextName, std::make_unique<RegularExpression::LexerContext>(contextName, isMainContext, (int)expressions.size(), popIds, giveBacks, *arena));
-			assert(pair.second);
-			auto* lexerContext = pair.first->second.get();
-			lexerContext->setExpRegList(expRegTrees, plainTrees);
 			lexerContext->ComputeLexer();
 
 			lexemeCount += lexerContext->getLexemeCount();

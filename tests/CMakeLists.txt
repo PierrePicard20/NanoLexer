@@ -39,6 +39,7 @@ set (SRCS
 	SetOperationTestCase.cpp
 	CaseInsensitiveTestCase.cpp
 	OctalEscapeTestCase.cpp
+	HiddenRuleTestCase.cpp
 	)
 
 set (HEADERS
@@ -70,6 +71,8 @@ set (GEN_HEADERS
 	${GEN_DIR}/KwOnlyAnyCaseTableLexer.h
 	${GEN_DIR}/KwOverlapLexer.h
 	${GEN_DIR}/KwOverlapTableLexer.h
+	${GEN_DIR}/KwHiddenLexer.h
+	${GEN_DIR}/KwHiddenTableLexer.h
 	${GEN_DIR}/KwUnicodeLexer.h
 	${GEN_DIR}/KwUnicodeTableLexer.h
 	${GEN_DIR}/VerbatimLexer.h

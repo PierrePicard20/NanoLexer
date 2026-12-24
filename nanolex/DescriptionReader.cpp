@@ -726,7 +726,7 @@ namespace NanoLexer
 
 		// throwEarly: each faulty call throws, so its errors can be attributed to the line being processed
 		auto generator = std::make_unique<LexerGenerator>(lexerName, true);
-		std::map<std::string, int> ruleLines;
+		std::map<std::pair<std::string, std::string>, int> ruleLines;
 		std::set<std::string> macroNames;
 		for (const auto& macro : macros)
 		{
@@ -779,8 +779,7 @@ namespace NanoLexer
 					auto expression = generator->addExpression(rule.pattern, rule.lexemeName);
 					if (!expression)
 						return;
-					if (!i)
-						ruleLines.emplace(expression->getName(), rule.line);
+					ruleLines.emplace(std::pair(i ? context.name : "", expression->getName()), rule.line);
 					if (!rule.pushedContext.empty())
 						expression->setPushContext(rule.pushedContext);
 					if (rule.pop)

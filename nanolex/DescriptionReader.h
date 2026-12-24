@@ -2,6 +2,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 #include "NanoLexer.h"
 
@@ -18,12 +19,12 @@ namespace NanoLexer
 		std::vector<std::string> errors;
 
 		// Warnings sorted by line, formatted like the errors with a "warning: " prefix. They do not prevent the
-		// generator from being created.
+		// generator from being created. generateLexer() may add its own (LexerGenerator::getWarnings()).
 		std::vector<std::string> warnings;
 
-		// Line of each rule of the main context, by lexeme name: for the information messages of generateLexer()
-		// (LexerGenerator::getInfos()).
-		std::map<std::string, int> ruleLines;
+		// Line of each rule, by context name (empty for the main context) and rule name: for the messages of
+		// generateLexer() (LexerGenerator::getWarnings() and getInfos()).
+		std::map<std::pair<std::string, std::string>, int> ruleLines;
 	};
 
 	// Reads the content of a description file. 'fileName' is used in error messages and, without %name,

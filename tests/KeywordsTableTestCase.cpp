@@ -9,6 +9,8 @@
 #include <KwOnlyAnyCaseTableLexer.h>
 #include <KwOverlapLexer.h>
 #include <KwOverlapTableLexer.h>
+#include <KwHiddenLexer.h>
+#include <KwHiddenTableLexer.h>
 #include <KwActionsLexer.h>
 #include <KwActionsTableLexer.h>
 #include "../include/NanoLexer.h"
@@ -41,6 +43,7 @@ namespace
     {
         std::string debug;                  // getDebugString()
         std::vector<std::string> infos;     // "<rule name>: <message>"
+        std::vector<std::string> warnedRules;   // the names of the rules with a warning
     };
 
     // Builds a lexer from the main-context rules, then 'more' (other contexts...), with or without keyword tables.
@@ -63,6 +66,8 @@ namespace
         Generated generated{ generator.getDebugString(), {} };
         for (const auto& info : generator.getInfos())
             generated.infos.push_back(info.ruleName + ": " + info.message);
+        for (const auto& warning : generator.getWarnings())
+            generated.warnedRules.push_back(warning.ruleName);
         return generated;
     }
 
@@ -166,16 +171,15 @@ TEST(KeywordsTableTest, CaseInsensitiveKeywordLeftInTheAutomatonIsAHost) {
     ASSERT_EQ((std::vector<std::string>{ "any: rule 'any'" + notFolded + severalHosts }), generated.infos);
 }
 
-// A rule never accepted, hidden by a case-insensitive keyword, gets no message and stays hidden.
+// A rule hidden by a case-insensitive keyword is removed (see HiddenRuleTestCase.cpp): it is not its host rule.
 TEST(KeywordsTableTest, KeywordHiddenByACaseInsensitiveKeyword) {
-    // 'exact' is a rule left in the automaton: the variants of (?i:if) have two host rules
-    auto exact = generate({ { "(?i:if)", "any" }, { "if", "exact" }, { "[a-zA-Z]+", "id" } });
-    ASSERT_EQ("", keywordLines(exact.debug));
-    ASSERT_EQ((std::vector<std::string>{ "any: rule 'any'" + notFolded + severalHosts }), exact.infos);
-    // the same keyword twice: the first one is folded into the second, which is left alone
-    auto twice = generate({ { "(?i:if)", "any" }, { "(?i:IF)", "again" }, { "[a-zA-Z]+", "id" } });
-    ASSERT_EQ("keywords(2):(?i:if)->1;\n", keywordLines(twice.debug));
-    ASSERT_TRUE(twice.infos.empty());
+    for (const std::string hidden : { "if", "(?i:IF)" })
+    {
+        auto generated = generate({ { "(?i:if)", "any" }, { hidden, "hidden" }, { "[a-zA-Z]+", "id" } });
+        ASSERT_EQ("keywords(3):(?i:if)->1;\n", keywordLines(generated.debug)) << hidden;
+        ASSERT_TRUE(generated.infos.empty());
+        ASSERT_EQ((std::vector<std::string>{ "hidden" }), generated.warnedRules);
+    }
 }
 
 // A keyword only partly case-insensitive stays in the automaton.
@@ -269,7 +273,7 @@ TEST(KeywordsTableTest, CaseInsensitiveHostRule) {
 // Each host rule has its own table.
 TEST(KeywordsTableTest, SeveralHostRules) {
     auto generated = generate({ { "if" }, { "END" }, { "[a-z]+", "lower" }, { "while" }, { "[A-Z]+", "upper" }, { "BEGIN" } });
-    // while and BEGIN come after their host, which wins on their text: they are never accepted and are left alone
+    // while and BEGIN come after their host, which wins on their text: they are never accepted and are removed
     ASSERT_EQ("keywords(3):if->1;\nkeywords(5):END->2;\n", keywordLines(generated.debug));
     ASSERT_TRUE(generated.infos.empty());
 }
@@ -333,9 +337,9 @@ TEST(KeywordsTableTest, KeywordOutsidePrintableAsciiIsNotFolded) {
 
 // The rule that would match the text without the keyword cannot be its host: the keyword stays.
 TEST(KeywordsTableTest, InterceptingRuleIsNotAHost) {
-    auto trailing = generate({ { "if" }, { "i/f", "iBeforeF" }, { "[a-z]+", "id" } });
+    auto trailing = generate({ { "if" }, { "i/[a-z]", "iBeforeLetter" }, { "[a-z]+", "id" } });
     ASSERT_EQ("", keywordLines(trailing.debug));
-    ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + notFolded + "the rule 'iBeforeF', which would match its text without it, has a trailing context" }), trailing.infos);
+    ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + notFolded + "the rule 'iBeforeLetter', which would match its text without it, has a trailing context" }), trailing.infos);
     auto atStart = generate({ { "if" }, { "^i[a-z]", "twoLettersAtStart" }, { "[a-z]+", "id" } });
     ASSERT_EQ("", keywordLines(atStart.debug));
     ASSERT_EQ((std::vector<std::string>{ "if: rule 'if'" + notFolded + "the rule 'twoLettersAtStart', which would match its text without it, has a beginning-of-line anchor" }), atStart.infos);
@@ -353,15 +357,17 @@ TEST(KeywordsTableTest, HostWithPushOrAnchorIsNotAHost) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 // Not keywords: no table, no information message
 
-// A rule before the keyword matches its text: the keyword is never accepted, a table changes nothing.
-TEST(KeywordsTableTest, KeywordAfterARuleMatchingItIsLeftAlone) {
+// A rule before the keyword matches its text: the keyword is never accepted, it is removed and in no table.
+TEST(KeywordsTableTest, KeywordAfterARuleMatchingItIsRemoved) {
     auto generated = generate({ { "[a-z]+", "id" }, { "if" } });
     ASSERT_EQ("", keywordLines(generated.debug));
     ASSERT_TRUE(generated.infos.empty());
-    // the same keyword twice: the first one is folded into the second, which is left alone
+    ASSERT_EQ((std::vector<std::string>{ "if" }), generated.warnedRules);
+    // the same keyword twice: the second one is removed, the first one is folded into the identifier rule
     auto twice = generate({ { "if" }, { "\"if\"", "ifAgain" }, { "[a-z]+", "id" } });
-    ASSERT_EQ("keywords(2):if->1;\n", keywordLines(twice.debug));
+    ASSERT_EQ("keywords(3):if->1;\n", keywordLines(twice.debug));
     ASSERT_TRUE(twice.infos.empty());
+    ASSERT_EQ((std::vector<std::string>{ "ifAgain" }), twice.warnedRules);
 }
 
 // No rule after it matches its text (an operator): not a keyword.
@@ -409,11 +415,11 @@ TEST(KeywordsTableTest, DirectiveErrors) {
               readDescription("%keywords_table on\n%%\nif\n", "test.nl").errors);
 }
 
-// The line of each main-context rule, for the information messages of generateLexer().
+// The line of each rule, by context, for the messages of generateLexer().
 TEST(KeywordsTableTest, DescriptionGivesTheLinesOfTheRules) {
     auto description = readDescription("%keywords_table\n%%\nif %push C\n[a-z\\(]+ %name id\n%context C\n\\) %pop\n", "test.nl");
     ASSERT_TRUE(description.errors.empty()) << description.errors.front();
-    ASSERT_EQ((std::map<std::string, int>{ { "if", 3 }, { "id", 4 } }), description.ruleLines);
+    ASSERT_EQ((std::map<std::pair<std::string, std::string>, int>{ { { "", "if" }, 3 }, { { "", "id" }, 4 }, { { "C", "_lexeme_3" }, 6 } }), description.ruleLines);
     description.generator->generateLexer();
     ASSERT_EQ(1u, description.generator->getInfos().size());
     ASSERT_EQ("if", description.generator->getInfos().front().ruleName);
@@ -505,7 +511,8 @@ TEST(KeywordsTableTest, GeneratedTestLexersFoldTheirKeywords) {
     ASSERT_EQ("keywords(5):do->1,done->2,peek->3,skip->4;\n", keywordLines(debugOf(KeywordLexers::defineKwActions)));
     ASSERT_EQ("keywords(7):If->1,(?i:if)->2,(?i:SELECT)->3,(?i:like)->4,(?i:end_utf8)->5;\n", keywordLines(debugOf(KeywordLexers::defineKwAnyCase)));
     ASSERT_EQ("keywords(3):(?i:begin)->1,(?i:x1)->2;\n", keywordLines(debugOf(KeywordLexers::defineKwOnlyAnyCase)));
-    ASSERT_EQ("keywords(4):(?i:do)->3;\nkeywords(6):ABC->5;\n", keywordLines(debugOf(KeywordLexers::defineKwOverlap)));
+    ASSERT_EQ("keywords(6):ABC->5;\n", keywordLines(debugOf(KeywordLexers::defineKwOverlap)));
+    ASSERT_EQ("keywords(6):(?i:if)->1,do->3;\n", keywordLines(debugOf(KeywordLexers::defineKwHidden)));
 }
 
 namespace
@@ -628,6 +635,22 @@ TEST(KeywordsTableTest, RulesOverlappingCaseVariants) {
     ASSERT_EQ((Lexemes{ { "upper", "SELECT" }, { "blank", " " }, { "select", "Select" }, { "blank", " " }, { "abc", "ABC" }, { "blank", " " },
                         { "anyIf", "if" }, { "blank", " " }, { "anyIf", "IF" }, { "blank", " " }, { "anyDo", "do" }, { "blank", " " }, { "anyDo", "DO" } }),
               lexAll<KwOverlapTableLexer<std::string>>(std::string("SELECT Select ABC if IF do DO")));
+}
+
+// KwHidden: hidden rules, removed from the automaton. The lexeme of one of them is still reported by accept(), and the
+// lexemes are the same with and without the tables.
+TEST(KeywordsTableTest, HiddenRulesGiveTheSameLexemes) {
+    using Lexer = KwHiddenLexer<std::string>;
+    using TableLexer = KwHiddenTableLexer<std::string>;
+    ASSERT_EQ((Lexemes{ { "anyIf", "if" }, { "blank", " " }, { "anyIf", "IF" }, { "blank", " " }, { "do", "do" }, { "blank", " " }, { "id", "iffy" },
+                        { "blank", " " }, { "exactIf", "?" }, { "blank", " " }, { "open", "(if ab)" }, { "id", "DO" } }),
+              lexAll<TableLexer>(std::string("if IF do iffy ? (if ab)DO")));
+    for (const std::string text : { "if IF do iffy ? (if ab)DO", "dodo do(do)If i", "(if", "while whiles", "?if" })
+    {
+        SCOPED_TRACE(text);
+        checkSameLexemes<Lexer, TableLexer>(text);
+        checkSameLexemes<KwHiddenLexer<std::u16string>, KwHiddenTableLexer<std::u16string>>(std::u16string(text.begin(), text.end()));
+    }
 }
 
 // CppKwLexer: CppLexer with keyword tables.

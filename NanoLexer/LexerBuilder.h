@@ -131,12 +131,32 @@ namespace RegularExpression
         std::string toCpp(const EmissionContext& ctx) const;
     };
 
+    // The rules of a context that are never accepted, though they match some text (see GLOSSARY.md: Hidden rule): the id of
+    // each one => the ids of the rules accepted in its place, all before it.
+    typedef std::map<int, std::set<int>> HiddenRules;
+
     class LexerContext
     {
+        // The automaton given by the followpos construction, before its minimization: one state per set of positions.
+        struct Dfa
+        {
+            struct State
+            {
+                PositionSet         positions;
+                short               idLexAccepted;
+                short               idLexAtEnd;     // rule r$ accepted at the end of the input (-1: none)
+                std::vector<int>    next;           // the transition on each class (-1: none)
+            };
+            std::vector<int>    classStart;         // alphabet class k is [classStart[k], classStart[k+1]-1]
+            std::vector<State>  states;             // the initial state with all the rules first
+            int                 plainInitial = 0;   // the initial state with the rules without '^'
+        };
+
         Arena&                              m_arena;    // of the generator, which owns the trees and m_phead
         BaseLexerTreeNode*	                m_phead;
         std::vector<BaseLexerTreeNode*>     m_plainRules;   // the trees of the rules without the anchor '^'
         size_t                              m_ruleCount = 0;    // the rules in the automaton: not the keywords of a table
+        std::unique_ptr<Dfa>                m_dfa;      // built by determinize(), until ComputeLexer() has minimized it
         std::vector<std::unique_ptr<State>> m_states;     // the minimal DFA, s0 first, in the order of their ids
         bool            m_testsLineStart = false;   // the rules ^r make a difference: a match has two possible initial states
         const State*    m_plainStart = nullptr;     // then, the one out of the beginning of a line; null if nothing can match there
@@ -148,6 +168,9 @@ namespace RegularExpression
         std::map<int, LexerContext*>    m_mapPush;  // lexeme id => context to be pushed
         GiveBacks       m_giveBacks;    // how the rules r/s give s back. One per rule, so the accepted lexeme of a state is enough to know it
         std::string     onMatchCode;
+
+        // The automaton of the rules, built once for each list of rules.
+        const Dfa& determinize();
 
     public:
         LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, const GiveBacks& giveBacks, Arena& arena);
@@ -163,6 +186,10 @@ namespace RegularExpression
 
         // 'plainRules' are the trees of 'list' whose rule has no anchor '^'
         void setExpRegList(const std::vector<BaseLexerTreeNode*>& list, const std::vector<BaseLexerTreeNode*>& plainRules);
+
+        // The rules of setExpRegList() that no state of their automaton accepts, the end of the input (r$) and both initial
+        // states (^r) included. Exact: removing them gives the same minimal automaton.
+        HiddenRules findHiddenRules();
 
         void ComputeLexer();
 

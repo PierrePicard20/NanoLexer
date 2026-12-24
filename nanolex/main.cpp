@@ -57,21 +57,24 @@ int main(int argc, char* argv[])
 		std::cerr << warning << std::endl;
 	if (!description.generator)
 		return 1;
-	if (warningsAsErrors && !description.warnings.empty())
-	{
-		std::cerr << NanoLexer::formatError(input, 0, "warnings treated as errors (-Werror)") << std::endl;
-		return 1;
-	}
-
 	try
 	{
 		description.generator->generateLexer();
-		// the information messages of the build of the lexer (keyword tables), at the line of their rule: not warnings,
-		// -Werror ignores them
-		for (const auto& info : description.generator->getInfos())
+		// the messages of the build of the lexer, at the line of their rule
+		auto printAtRule = [&](const std::string& context, const std::string& rule, const std::string& message) {
+			auto line = description.ruleLines.find({ context, rule });
+			std::cerr << NanoLexer::formatError(input, (line != description.ruleLines.end()) ? line->second : 0, message) << std::endl;
+		};
+		const auto& warnings = description.generator->getWarnings();
+		for (const auto& warning : warnings)
+			printAtRule(warning.contextName, warning.ruleName, "warning: " + warning.message);
+		for (const auto& info : description.generator->getInfos())	// not warnings: -Werror ignores them
+			printAtRule("", info.ruleName, "info: " + info.message);
+		// once all the warnings are known, before any file is written
+		if (warningsAsErrors && !(description.warnings.empty() && warnings.empty()))
 		{
-			auto line = description.ruleLines.find(info.ruleName);
-			std::cerr << NanoLexer::formatError(input, (line != description.ruleLines.end()) ? line->second : 0, "info: " + info.message) << std::endl;
+			std::cerr << NanoLexer::formatError(input, 0, "warnings treated as errors (-Werror)") << std::endl;
+			return 1;
 		}
 		// generateFiles() resolves a relative path from the executable's directory: -o is relative to the current one
 		description.generator->generateFiles(language, std::filesystem::absolute(output).string());

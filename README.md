@@ -347,6 +347,28 @@ On `a = /b/ ; c / d`, the lexemes are `id_`, `op_`, `regex_` (`/b/`), `op_`, `id
 - `accept` does not return from `lex()`: an action still returns a value, `getAcceptedLexeme()` without `%type`. With `%type`, declared lexemes are rarely needed: the action returns a token of its own type.
 - `accept` is a member of the lexer state: a `%state` member cannot be named `accept`.
 
+### Rules never accepted
+
+At equal length, the first rule wins: a rule all of whose matches are also matches of rules before it is never accepted (a *hidden rule*).
+
+```
+%%
+[a-z]+    %name id
+if
+```
+
+Such a rule is removed from the automaton of its context (main or pushed), and nanolex prints a warning at its line, naming the rules accepted in its place:
+
+```
+file.nl(3): warning: rule 'if' is removed from the automaton: it is never accepted, the rule 'id' before it matches all its texts
+```
+
+- The lexer is the same with or without the rule: the fix is to delete it, or to move it before the rules named.
+- The check is exact: a rule accepted for a single text, or only at one place of a line, is kept without a warning. After `^[a-z]+`, the rule `do` is accepted in the middle of a line.
+- The lexeme of the rule stays in the `Lexeme` enum: an action may report it with [`accept`](#reporting-another-lexeme-accept-and-declared-lexemes). For a lexeme that only actions report, a declared lexeme says it without a rule.
+- A rule that matches no text at all (`[[a]--[a]]`) gets no warning.
+- As for every warning, the lexer is generated, unless nanolex runs with `-Werror`: it then writes no file and exits with 1. With the library, `LexerGenerator::getWarnings()` lists the warnings after `generateLexer()`.
+
 ### Keywords in a table: `%keywords_table`
 
 Each keyword written as a rule of its own (`if`, `while`, ...) before an identifier rule adds states to the automaton, and code to the generated lexer. With `%keywords_table` in the definitions section (`LexerGenerator::setKeywordsTable(true)` with the library), the keywords leave the automaton: the lexer matches the identifier rule, then looks its match up in a table of the keywords (a `std::unordered_map`) built once.
@@ -364,7 +386,7 @@ The lexer is the same, only smaller: the same lexemes (`if_` for `if`, `identifi
 
 A rule is a *keyword* when it matches a single text (`if`, `"if"`, `char16_t`), or a text whatever its case (`(?i:select)`), also matched by a rule after it: its *host rule*, the rule that would match the text if the keyword's rule did not exist. A keyword is put in the table of its host rule when:
 
-- no rule before it matches its text (it would never be accepted anyway);
+- no rule before it matches its text;
 - its text is printable ASCII (from space to `~`): such a character is one code unit whatever `CharT`, and it is never a line end, so the table finds the text whatever the options of the lexer;
 - neither it nor its host rule has a push, a trailing context or an anchor (`^`, `$`). The keyword may have an action.
 
@@ -373,6 +395,8 @@ A case-insensitive keyword (`(?i:select)`, see [Case-insensitive groups](#case-i
 - all its letters are case-insensitive: `(?i:utf8)` is accepted, `(?i:end)If` is not;
 - all its case variants (`select`, `SELECT`, `Select`...) have the same host rule: `[a-zA-Z]+` is a host rule for `(?i:select)`, `[a-z]+` is not;
 - no rule before it that stays in the automaton matches one of its case variants: `[A-Z]+` before `(?i:select)` wins on `SELECT`. An exact keyword before it that goes in the table too is no obstacle: with `If` then `(?i:if)`, `If` gives the first lexeme, `if` and `IF` the second.
+
+Rules [never accepted](#rules-never-accepted) are removed first: with `(?i:if)`, `if`, `[a-zA-Z]+`, the second rule is removed with a warning, and the first goes in the table of the third.
 
 A keyword written by hand as `[sS][eE][lL]...` is not recognized as one: write it with a group.
 

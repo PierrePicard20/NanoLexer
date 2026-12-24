@@ -95,6 +95,26 @@ namespace KeywordLexers
         lexGen.addExpression(" +", "blank");
     }
 
+    // Hidden rules, removed from the automaton with a warning: exactIf (reported by the action of question all the same),
+    // doAgain and while in the main context, 'if' in the pushed one.
+    inline void defineKwHidden(NanoLexer::LexerGenerator& lexGen)
+    {
+        lexGen.addExpression("(?i:if)", "anyIf");
+        lexGen.addExpression("if", "exactIf");
+        lexGen.addExpression("do");
+        lexGen.addVerbatimExpression("do", "doAgain");
+        lexGen.addVerbatimExpression("?", "question")
+            ->addOnMatchCode("accept(Lexeme::exactIf_); return getAcceptedLexeme();");
+        lexGen.addExpression("[a-zA-Z]+", "id");
+        lexGen.addExpression("while");
+        lexGen.addVerbatimExpression("(", "open")->setPushContext("Group");
+        lexGen.addExpression(" +", "blank");
+        lexGen.newContext("Group");
+        lexGen.addExpression("[a-z ]+", "text");
+        lexGen.addExpression("if");
+        lexGen.addVerbatimExpression(")", "close")->setPopAction();
+    }
+
     inline const std::vector<std::string> unicodeKeywords = {
         "break", "case", "catch", "class", "const", "continue", "default", "delete", "do", "else",
         "enum", "export", "extends", "false", "finally", "for", "function", "if", "import", "in",

@@ -24,6 +24,9 @@ _Avoid_: reserved word, literal rule
 **Host rule**: the rule that would match a keyword's text if the keyword's rule did not exist: a main-context rule of lower priority, without push, trailing context or anchor, that is not itself a keyword recognized by a table. It is the same rule for all the case variants of a case-insensitive keyword. A lexer may have several host rules, each with its own keywords.
 _Avoid_: identifier rule
 
+**Hidden rule**: a rule that is never accepted, though it matches some text, because rules before it in its context match all its texts, wherever they are on a line. It is removed from the automaton with a warning; its lexeme remains, and an action may still report it. A rule that matches no text is not a hidden rule.
+_Avoid_: dead rule, useless rule, shadowed rule
+
 **Action**: code run when a rule matches, in any context. Only a main-context action may return a value to the caller of the lexer.
 
 **Default action**: the action run for a main-context lexeme whose rule has no action of its own.

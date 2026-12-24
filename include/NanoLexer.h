@@ -156,6 +156,19 @@ namespace NanoLexer
 		// The information messages of generateLexer().
 		inline const std::vector<Info>& getInfos() const { return infos; }
 
+		// A warning of generateLexer() on a rule: the lexer is generated, but the rule is probably a mistake. A rule that is
+		// never accepted, because rules before it in its context match all its texts, is removed from the automaton with a
+		// warning naming them. Its lexeme stays in the Lexeme enum, and an action may still report it with accept(). A rule
+		// that matches no text at all ([[a]--[a]]) gets no warning.
+		struct Warning
+		{
+			std::string contextName;	// the context of the rule, empty for the main context
+			std::string ruleName;		// the name of the rule, unique within its context
+			std::string message;
+		};
+		// The warnings of generateLexer(), in order of the rules.
+		inline const std::vector<Warning>& getWarnings() const { return warnings; }
+
 		// Generates the internal data structures of the lexer. Must be called before method generateFiles().
 		// Can be called only once on a generator: a second call throws NanoLexerException.
 		void generateLexer();
@@ -296,6 +309,7 @@ namespace NanoLexer
 		bool																					isLexerGenerated = false;	// generateLexer() can be called once
 		bool																					keywordsTable = false;
 		std::vector<Info>																		infos;
+		std::vector<Warning>																	warnings;
 
 		Expression* add2CurrentContext(const std::string& name, const std::string& expr);
 

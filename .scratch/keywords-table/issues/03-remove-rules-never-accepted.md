@@ -1,6 +1,6 @@
 # Remove the rules that are never accepted from the automaton, with a warning
 
-Status: ready-for-agent
+Status: resolved
 Category: enhancement
 Related: [02](02-fold-case-insensitive-keywords.md)
 
@@ -90,20 +90,20 @@ nanolex prints it at the line of the rule, as `file.nl(4): warning: ...`, for a 
 
 **Acceptance criteria:**
 
-- [ ] `(?i:if)`, `if`, `[a-zA-Z]+` with keyword tables: `if` is removed with a warning naming the first rule, `(?i:if)` is folded into the third, and there is no information message.
-- [ ] The same keyword twice (`if`, `"if"`, `[a-z]+`; `(?i:if)`, `(?i:IF)`, `[a-zA-Z]+`) with keyword tables: the second is removed with a warning, the first is folded into the third. The tests `KeywordAfterARuleMatchingItIsLeftAlone` and `KeywordHiddenByACaseInsensitiveKeyword` are adapted, as well as those on the lexer `KwOverlap`.
-- [ ] `[a-z]+`, `if`: warning, with and without keyword tables.
-- [ ] `[a-z]+`, `[A-Z]+`, `if|IF`: the warning names both rules. With `if|If` as third rule: no warning.
-- [ ] No warning, and the rule is kept: `^[a-zA-Z]+`, `(?i:do)`, `\w+` (accepted in the middle of a line); `[a-zA-Z]+`, `(?i:if)$` (accepted at the end of a line and of the input); `if`, `if/x` (longer match).
-- [ ] `[a-z]+`, `^if`: `^if` is removed with a warning.
-- [ ] A useless rule of a pushed context is removed with a warning; nanolex prints it at its line, including when a main-context rule has the same name.
-- [ ] A removed rule keeps its lexeme: an action of another rule can report it with `accept()`, and the ids of the rules after it do not change.
-- [ ] `[[a]--[a]]` gives no warning.
-- [ ] nanolex: the warning is printed as `file.nl(line): warning: ...`, with exit status 0; with `-Werror`, exit status 1 and no file written. The information messages still do not fail `-Werror`.
-- [ ] Generated-lexer tests give the same lexemes with and without the tables on descriptions with removed rules.
-- [ ] A description without useless rule gives the same generated header and debug string as before; without keyword tables, so does one with useless rules.
-- [ ] Documentation is up to date: the README (the warning, `-Werror`, the keyword tables section), the comments of the public header, `CLAUDE.md`, and the nanolex spec (warnings).
-- [ ] All the tests pass.
+- [x] `(?i:if)`, `if`, `[a-zA-Z]+` with keyword tables: `if` is removed with a warning naming the first rule, `(?i:if)` is folded into the third, and there is no information message.
+- [x] The same keyword twice (`if`, `"if"`, `[a-z]+`; `(?i:if)`, `(?i:IF)`, `[a-zA-Z]+`) with keyword tables: the second is removed with a warning, the first is folded into the third. The tests `KeywordAfterARuleMatchingItIsLeftAlone` and `KeywordHiddenByACaseInsensitiveKeyword` are adapted, as well as those on the lexer `KwOverlap`.
+- [x] `[a-z]+`, `if`: warning, with and without keyword tables.
+- [x] `[a-z]+`, `[A-Z]+`, `if|IF`: the warning names both rules. With `if|If` as third rule: no warning.
+- [x] No warning, and the rule is kept: `^[a-zA-Z]+`, `(?i:do)`, `\w+` (accepted in the middle of a line); `[a-zA-Z]+`, `(?i:if)$` (accepted at the end of a line and of the input); `if`, `if/x` (longer match).
+- [x] `[a-z]+`, `^if`: `^if` is removed with a warning.
+- [x] A useless rule of a pushed context is removed with a warning; nanolex prints it at its line, including when a main-context rule has the same name.
+- [x] A removed rule keeps its lexeme: an action of another rule can report it with `accept()`, and the ids of the rules after it do not change.
+- [x] `[[a]--[a]]` gives no warning.
+- [x] nanolex: the warning is printed as `file.nl(line): warning: ...`, with exit status 0; with `-Werror`, exit status 1 and no file written. The information messages still do not fail `-Werror`.
+- [x] Generated-lexer tests give the same lexemes with and without the tables on descriptions with removed rules.
+- [x] A description without useless rule gives the same generated header and debug string as before; without keyword tables, so does one with useless rules.
+- [x] Documentation is up to date: the README (the warning, `-Werror`, the keyword tables section), the comments of the public header, `CLAUDE.md`, and the nanolex spec (warnings).
+- [x] All the tests pass.
 
 **Out of scope:**
 
@@ -111,3 +111,15 @@ nanolex prints it at the line of the rule, as `file.nl(4): warning: ...`, for a 
 - A warning for the rules that match no text.
 - A directive to silence the warning (see `.out-of-scope/nowarn-directive.md`).
 - Reporting contexts that no rule pushes, or whose pop rules are all removed.
+
+## Answer
+
+Implemented on 2026-12-24.
+
+- `LexerContext::findHiddenRules()` reads the automaton of `determinize()` (split from `ComputeLexer()`), before its minimization: a rule is hidden when its end is among the positions of an accepting state, but no state accepts it. The minimal automaton is the same without the hidden rules, so it is built again only when keywords are folded.
+- `LexerGenerator::getWarnings()` gives the context (empty for the main one), the rule and the message. `Description::ruleLines` is now keyed by context and rule name.
+- nanolex checks `-Werror` after `generateLexer()`, so that the warnings of the reader and of the library are all printed first.
+- `if`, `i/f`, `[a-z]+`: `i/f` is hidden by `if`, so `if` is now folded. The test `InterceptingRuleIsNotAHost` uses `i/[a-z]` instead.
+- `KeywordAfterARuleMatchingItIsLeftAlone` is renamed `KeywordAfterARuleMatchingItIsRemoved`.
+- Tests: `tests/HiddenRuleTestCase.cpp`, the generated lexers `KwHidden` and `KwHiddenTable`, and the CLI tests of `NanolexTestCase.cpp`. The headers generated before the change were compared with the new ones: only `KwOverlapTable` differs.
+- The description `tests/nl/NlLineEnd.nl` now gives a warning, on purpose: it tests that `=x$` wins over `=x\n`.

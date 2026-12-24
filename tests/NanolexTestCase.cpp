@@ -513,6 +513,39 @@ TEST(NanolexTest, CliPrintsKeywordTableInfoAtTheLineOfTheRule) {
     std::filesystem::remove_all(dir);
 }
 
+// The warnings of generateLexer() are printed at the line of their rule, for a pushed context too, even when a rule of the
+// main context has the same name. With -Werror, nanolex fails once all of them are printed and writes no file.
+TEST(NanolexTest, CliPrintsHiddenRuleWarnings) {
+    const std::string description = "%%\nif\n\"if\" %name again\n\\( %push C\n%context C\n[a-z]+\nif\n\\) %pop { return; }\n";
+    for (bool werror : { false, true })
+    {
+        auto dir = uniqueTempDir("nanolex_cli_hidden_");
+        std::string stderrText;
+        int status = runNanolex(dir, "NlCliHidden", description, stderrText, werror ? "-Werror" : "");
+        ASSERT_EQ(werror ? 1 : 0, status) << stderrText;
+        stderrText.erase(std::remove(stderrText.begin(), stderrText.end(), '\r'), stderrText.end());   // stderr is in text mode
+        auto nlFile = (dir / "NlCliHidden.nl").string();
+        auto expected = nlFile + "(8): warning: action on a rule of %context 'C' contains 'return'; only main-context actions return a value\n"
+                        + nlFile + "(3): warning: rule 'again' is removed from the automaton: it is never accepted, the rule 'if' before it matches all its texts\n"
+                        + nlFile + "(7): warning: rule 'if' is removed from the automaton: it is never accepted, the rule '_lexeme_4' before it matches all its texts\n"
+                        + (werror ? nlFile + ": warnings treated as errors (-Werror)\n" : "");
+        ASSERT_EQ(expected, stderrText);
+        ASSERT_EQ(!werror, std::filesystem::exists(dir / "NlCliHiddenLexer.h"));
+        std::filesystem::remove_all(dir);
+    }
+}
+
+// With -Werror, a warning of generateLexer() alone is enough to fail.
+TEST(NanolexTest, CliWithWerrorFailsOnHiddenRule) {
+    auto dir = uniqueTempDir("nanolex_cli_hidden_werror_");
+    std::string stderrText;
+    ASSERT_EQ(1, runNanolex(dir, "NlCliHiddenWerror", "%%\n[a-z]+ %name id\nif\n", stderrText, "-Werror"));
+    ASSERT_NE(std::string::npos, stderrText.find("(3): warning: rule 'if' is removed")) << stderrText;
+    ASSERT_NE(std::string::npos, stderrText.find("warnings treated as errors (-Werror)")) << stderrText;
+    ASSERT_FALSE(std::filesystem::exists(dir / "NlCliHiddenWerrorLexer.h"));
+    std::filesystem::remove_all(dir);
+}
+
 // An information message is not a warning: with -Werror, nanolex still generates the lexer.
 TEST(NanolexTest, CliWithWerrorIgnoresKeywordTableInfo) {
     auto dir = uniqueTempDir("nanolex_cli_keywords_werror_");

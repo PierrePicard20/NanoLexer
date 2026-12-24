@@ -186,7 +186,7 @@ namespace RegularExpression
                 for (const auto& [id, matching] : m_matching)
                 {
                     if (std::all_of(matching.begin(), matching.end(), [id = id](const auto& ids) { return !ids.empty() && ids.front() < id; }))
-                        m_neverAccepted.insert(id);
+                        m_matchedBefore.insert(id);
                 }
             }
 
@@ -197,7 +197,7 @@ namespace RegularExpression
                 for (auto i = m_matching.rbegin(); i != m_matching.rend(); ++i)
                 {
                     const auto& rule = *m_rules.at(i->first);
-                    if (m_neverAccepted.count(rule.id) || !hasRuleAfter(rule))
+                    if (m_matchedBefore.count(rule.id) || !hasRuleAfter(rule))
                         continue;
                     int hostId = 0;
                     auto reason = reasonToStay(rule, i->second, hostId);
@@ -231,7 +231,7 @@ namespace RegularExpression
             bool isFoldedWithTheNextKeyword(int id) const
             {
                 const auto& rule = *m_rules.at(id);
-                return m_matching.count(id) && !rule.text->isCaseInsensitive() && !m_neverAccepted.count(id) && obstacle(rule).empty();
+                return m_matching.count(id) && !rule.text->isCaseInsensitive() && !m_matchedBefore.count(id) && obstacle(rule).empty();
             }
 
             // Why 'rule' is not folded, or an empty string and its host rule. The rules after it are already decided.
@@ -265,7 +265,7 @@ namespace RegularExpression
             const BaseLexerTreeNode&                    m_root;
             std::map<int, const KeywordCandidate*>      m_rules;
             std::map<int, std::set<std::vector<int>>>   m_matching;         // for each rule with a text (see rulesMatching())
-            std::set<int>                               m_neverAccepted;    // rules before them match all their texts
+            std::set<int>                               m_matchedBefore;    // rules before them match all their texts, anchors ignored: accepted at most out of these anchors
             std::set<int>                               m_folded;
         };
     }

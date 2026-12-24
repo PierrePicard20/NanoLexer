@@ -643,6 +643,7 @@ namespace RegularExpression
         m_mapPush = std::move(ctx.m_mapPush);
         m_giveBacks = std::move(ctx.m_giveBacks);
         m_plainRules = std::move(ctx.m_plainRules);
+        m_dfa = std::move(ctx.m_dfa);
         m_ruleCount = ctx.m_ruleCount;
         m_testsLineStart = ctx.m_testsLineStart;
         m_plainStart = ctx.m_plainStart;
@@ -653,12 +654,31 @@ namespace RegularExpression
         m_phead = m_arena.make<OrNode>(m_arena, list);
         m_plainRules = plainRules;
         m_ruleCount = list.size();
+        m_dfa.reset();
     }
 
-    void LexerContext::ComputeLexer()
+    namespace
     {
-        if (!m_phead)
-            return;			// !!! ERROR !!!
+        // The positions reached from 'positions' by a line end. The end of the input is no character: it has no class, and
+        // no set contains it. It is a line end: a state where a rule r$ expects its line end accepts the rule there, the
+        // first one if there are several.
+        PositionSet afterLineEnd(const PositionSet& positions)
+        {
+            PositionSet after;
+            for (auto* pos : positions)
+            {
+                if (dynamic_cast<const LineEndNode*>(pos))
+                    after.insert(pos->getNextPos().begin(), pos->getNextPos().end());
+            }
+            return after;
+        }
+    }
+
+    const LexerContext::Dfa& LexerContext::determinize()
+    {
+        if (m_dfa)
+            return *m_dfa;
+        m_dfa = std::make_unique<Dfa>();
 
 #ifdef TRACE_EXPREG
         std::ofstream   traceFile;
@@ -688,41 +708,14 @@ namespace RegularExpression
                 toVisit.insert(toVisit.end(), pos->getNextPos().begin(), pos->getNextPos().end());
             }
         }
-        const std::vector<int> classStart(bounds.begin(), std::prev(bounds.end()));
+        auto& classStart = m_dfa->classStart;
+        classStart.assign(bounds.begin(), std::prev(bounds.end()));
         const int classCount = (int)classStart.size();
-        auto classLast = [&](int k) { return ((k + 1 < classCount) ? classStart[k + 1] : alphabetEnd) - 1; };
-        // adds class k to increasing intervals; returns false if it starts a new interval
-        auto appendClass = [&](std::vector<std::pair<int, int>>& intervals, int k) {
-            if (!intervals.empty() && intervals.back().second + 1 == classStart[k])
-            {
-                intervals.back().second = classLast(k);
-                return true;
-            }
-            intervals.emplace_back(classStart[k], classLast(k));
-            return false;
-        };
 
-        // 2 - The followpos construction: one state per set of positions, its transition on each class (-1: none)
-        struct DfaState
-        {
-            PositionSet         positions;
-            short               idLexAccepted;
-            short               idLexAtEnd;     // rule r$ accepted at the end of the input (-1: none)
-            std::vector<int>    next;
-        };
-        std::vector<DfaState> dfa;
+        // 2 - The followpos construction: one state per set of positions
+        auto& dfa = m_dfa->states;
         std::map<PositionSet, int> positions2state;
-        // The end of the input is no character: it has no class, and no set contains it. It is a line end: a state where a
-        // rule r$ expects its line end accepts the rule there, the first one if there are several.
-        auto acceptAtEnd = [](const PositionSet& positions) {
-            PositionSet afterLineEnd;
-            for (auto* pos : positions)
-            {
-                if (dynamic_cast<const LineEndNode*>(pos))
-                    afterLineEnd.insert(pos->getNextPos().begin(), pos->getNextPos().end());
-            }
-            return (short)afterLineEnd.getAcceptLexId();
-        };
+        auto acceptAtEnd = [](const PositionSet& positions) { return (short)afterLineEnd(positions).getAcceptLexId(); };
         auto stateOf = [&](const PositionSet& positions) {
             auto iter = positions2state.find(positions);
             if (iter != positions2state.end())
@@ -742,13 +735,12 @@ namespace RegularExpression
         };
         const bool hasAnchor = m_plainRules.size() < m_ruleCount;
         initialStateOf(firstPos);     // state 0, with all the rules
-        int plainInitial = 0;         // with the rules without '^'
         if (hasAnchor)
         {
             PositionSet plainPos;
             for (auto* rule : m_plainRules)
                 plainPos.insert(rule->getFirstPos().begin(), rule->getFirstPos().end());
-            plainInitial = initialStateOf(plainPos);
+            m_dfa->plainInitial = initialStateOf(plainPos);
         }
         for (size_t s = 0; s < dfa.size(); s++)
         {
@@ -767,6 +759,57 @@ namespace RegularExpression
             }
             dfa[s].next = std::move(next);
         }
+        return *m_dfa;
+    }
+
+    HiddenRules LexerContext::findHiddenRules()
+    {
+        HiddenRules hidden;
+        std::set<int> accepted;
+        // the rules that 'positions' could accept, where the rule 'idAccepted' is accepted
+        auto addState = [&](const PositionSet& positions, int idAccepted) {
+            if (idAccepted < 0)
+                return;     // also an initial state: the empty text is no match
+            accepted.insert(idAccepted);
+            for (auto* pos : positions)
+            {
+                auto end = dynamic_cast<const EndNode*>(pos);
+                if (end && end->getIdLexAccepted() != idAccepted)
+                    hidden[end->getIdLexAccepted()].insert(idAccepted);
+            }
+        };
+        for (const auto& state : determinize().states)
+        {
+            addState(state.positions, state.idLexAccepted);
+            addState(afterLineEnd(state.positions), state.idLexAtEnd);
+        }
+        for (auto id : accepted)
+            hidden.erase(id);
+        return hidden;
+    }
+
+    void LexerContext::ComputeLexer()
+    {
+        if (!m_phead)
+            return;			// !!! ERROR !!!
+
+        // steps 1 and 2
+        determinize();
+        const auto& classStart = m_dfa->classStart;
+        const auto& dfa = m_dfa->states;
+        const int plainInitial = m_dfa->plainInitial;
+        const int classCount = (int)classStart.size();
+        auto classLast = [&](int k) { return ((k + 1 < classCount) ? classStart[k + 1] : alphabetEnd) - 1; };
+        // adds class k to increasing intervals; returns false if it starts a new interval
+        auto appendClass = [&](std::vector<std::pair<int, int>>& intervals, int k) {
+            if (!intervals.empty() && intervals.back().second + 1 == classStart[k])
+            {
+                intervals.back().second = classLast(k);
+                return true;
+            }
+            intervals.emplace_back(classStart[k], classLast(k));
+            return false;
+        };
 
         // 3 - Moore's partition refinement. A missing transition goes to the dead state, the last one. The first
         // partition groups the states by accepted lexeme, also at the end of the input: the code of a state depends only
@@ -957,6 +1000,7 @@ namespace RegularExpression
             if (elseTarget >= 0)
                 state->addTransition(WholeSet::get(), blockState[blockTargets[elseTarget].first]);
         }
+        m_dfa.reset();
     }
 
     BaseLexerTreeNode *LexerContext::GetExprTree()
