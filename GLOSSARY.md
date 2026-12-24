@@ -45,7 +45,7 @@ _Avoid_: reserved word
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
 
-**Quoted string**: text between double quotes in a regular expression (`"/*"`): every character stands for itself, except the character escapes (`\n`, `\"`, `\\`, `\u{...}`, ...), which keep their meaning; a macro reference or a POSIX class there is text, a class escape (`\d`) is an error. A **verbatim expression** (`addVerbatimExpression()`) is a rule whose whole expression is a text, matched exactly.
+**Quoted string**: text between double quotes in a regular expression (`"/*"`): every character stands for itself, except the character escapes (`\n`, `\"`, `\\`, `\0`, `\u{...}`, ...), which keep their meaning; a macro reference or a POSIX class there is text, a class escape (`\d`) is an error. A **verbatim expression** (`addVerbatimExpression()`) is a rule whose whole expression is a text, matched exactly.
 
 **Predefined class**: a named character set with an ASCII definition, whatever the input: `\d`, `\w`, `\s`, their complements and the POSIX classes (`[:alpha:]`).
 

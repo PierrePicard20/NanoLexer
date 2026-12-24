@@ -3,29 +3,13 @@
 #include <VerbatimLexer.h>
 #include "LexerFixture.h"
 #include "checkLexemes.h"
+#include "expressionError.h"
 #include "../include/NanoLexer.h"
 
 using namespace NanoLexer;
 
 // Between quotes, every character stands for itself, except '"', which ends the string, and the escapes introduced by
 // '\': the character escapes keep their meaning, the class escapes are an error.
-
-namespace
-{
-    std::string expressionError(const std::string& expression)
-    {
-        LexerGenerator lexGen("test", true);
-        try
-        {
-            lexGen.addExpression(expression, "e");
-        }
-        catch (const NanoLexerException& e)
-        {
-            return e.getMessages().front();
-        }
-        return "";
-    }
-}
 
 TEST(QuotedStringErrorTest, ClassEscapeIsAnError) {
     ASSERT_EQ("Class escape '\\d' between quotes (write '\\\\d' for the text, or move the class out of the quotes) at row 3 in expression 'e'",

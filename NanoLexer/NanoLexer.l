@@ -97,6 +97,19 @@ static int hexValueOf(const char* digits)
 	return hexDigit(digits[0]) * 16 + hexDigit(digits[1]);
 }
 
+// The code point of an octal escape: 'digits' are its 1 to 3 octal digits, at most 377.
+static int octalValueOf(ParseContext& ctx, const char* digits)
+{
+	int value = 0;
+	for (; *digits; digits++)
+	{
+		value = value * 8 + (*digits - '0');
+	}
+	if (value > 0xFF)
+		return scanError(ctx, "Invalid octal escape (at most \\377)");
+	return value;
+}
+
 // The code point of a well-formed UTF-8 sequence of 2 to 4 bytes.
 static int decodeUtf8(const char* text)
 {
@@ -151,6 +164,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 <QUOTED>\\x					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid hexadecimal escape (\\xHH expected)"); return _CHAR_;}
 <INITIAL,CLASS,QUOTED>\\[ux]\{[0-9a-fA-F]+\}	{prevRowPosition = rowPosition;rowPosition++; yylval.character = codePointOf(ctx, yytext, yyleng); return _CHAR_;}
 <INITIAL,CLASS,QUOTED>\\u					{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid code point escape (\\u{...} expected)"); return _CHAR_;}
+<INITIAL,CLASS,QUOTED>\\[0-7]{1,3}			{prevRowPosition = rowPosition;rowPosition++; yylval.character = octalValueOf(ctx, yytext + 1); return _CHAR_;	/* before the generic escape \X, which matches \0 too */}
 \\S					{prevRowPosition = rowPosition;rowPosition++; return _NOT_SPACE_;}
 \\D					{prevRowPosition = rowPosition;rowPosition++; return _NOT_DIGIT_;}
 \\w					{prevRowPosition = rowPosition;rowPosition++; return _WORD_;}

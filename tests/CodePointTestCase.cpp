@@ -1,6 +1,7 @@
 #include <gtest\gtest.h>
 #include <UnicodeLexer.h>
 #include "LexerFixture.h"
+#include "expressionError.h"
 #include "../include/NanoLexer.h"
 
 using namespace NanoLexer;
@@ -67,23 +68,6 @@ TEST_F(LexerFixture, ComplementsCoverAllCodePoints) {
 // 'X' is a letter, not the prefix of a hex escape as \x
 TEST_F(LexerFixture, CapitalXIsALetter) {
     ASSERT_EQ("s0:'X'->s1;\ns1:'4'->s2;\ns2:'1'->accept 1;\n", generateDebugStr({ "X41" }));
-}
-
-namespace
-{
-    std::string expressionError(const std::string& expression)
-    {
-        LexerGenerator lexGen("test", true);
-        try
-        {
-            lexGen.addExpression(expression, "e");
-        }
-        catch (const NanoLexerException& e)
-        {
-            return e.getMessages().front();
-        }
-        return "";
-    }
 }
 
 TEST(CodePointErrorTest, InvalidCodePointEscape) {

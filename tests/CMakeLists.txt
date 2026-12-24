@@ -38,10 +38,12 @@ set (SRCS
 	UnicodePropertyTestCase.cpp
 	SetOperationTestCase.cpp
 	CaseInsensitiveTestCase.cpp
+	OctalEscapeTestCase.cpp
 	)
 
 set (HEADERS
 	checkLexemes.h
+	expressionError.h
 	LexerFixture.h
 	setHelpers.h
 	)
@@ -141,6 +143,8 @@ set (NL_LEXERS
 	NlUnicodeIdentifier
 	NlSetOperations
 	NlCaseInsensitive
+	NlOctal
+	NlOctalClass
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})
