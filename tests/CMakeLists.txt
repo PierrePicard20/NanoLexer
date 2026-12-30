@@ -40,6 +40,7 @@ set (SRCS
 	CaseInsensitiveTestCase.cpp
 	OctalEscapeTestCase.cpp
 	HiddenRuleTestCase.cpp
+	PopRuleTestCase.cpp
 	)
 
 set (HEADERS
@@ -154,6 +155,7 @@ set (NL_LEXERS
 	NlCaseInsensitive
 	NlOctal
 	NlOctalClass
+	NlPopRule
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

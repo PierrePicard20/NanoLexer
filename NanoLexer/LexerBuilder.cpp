@@ -563,30 +563,23 @@ namespace RegularExpression
             INDENT; printAction(ctx, scode, getIdLexAccepted(), false);
             scode << std::endl;
         }
-        else if ((getIdLexAccepted() >= 0) && isPush)
+        else if ((getIdLexAccepted() >= 0) && (isPush || ctx.isPop(getIdLexAccepted())))
         {
-            // c is not part of the match: it is given back to the pushed context
+            // c is not part of the match: it is given back, to the pushed context or to what follows the pop
             INDENT; scode << "_nl_unget(); ";
             printAction(ctx, scode, getIdLexAccepted(), false);
             scode << std::endl;
         }
+        else if ((getIdLexAccepted() >= 0) && ctx.isMainContext)
+        {
+            // c does not matter: lex() goes back to the last accept
+            INDENT; scode << "return true;" << std::endl;
+        }
         else if (getIdLexAccepted() >= 0)
         {
-            auto mustReturn = ctx.isPop(getIdLexAccepted())||ctx.isMainContext;
             auto iterOnMatch = ctx.id2OnMatchCode.find(getIdLexAccepted());
-            std::string onMatch = (!ctx.isMainContext && (iterOnMatch != ctx.id2OnMatchCode.end())) ? iterOnMatch->second : "";
-            if (mustReturn)
-            {
-                if (onMatch.empty())
-                {
-                    INDENT; scode << "return true;" << std::endl;
-                }
-                else
-                {
-                    INDENT; scode << "{" << onMatch << "return true;}" << std::endl;
-                }
-            }
-            else if (ctx.withStartCode())
+            std::string onMatch = (iterOnMatch != ctx.id2OnMatchCode.end()) ? iterOnMatch->second : "";
+            if (ctx.withStartCode())
             {
                 // c starts the next match, at its position: it is given back, after the action which still sees it
                 INDENT; scode << "{" << onMatch << "_nl_unget(); goto _nl_state0;}" << std::endl;
