@@ -253,19 +253,25 @@ TEST(NanolexTest, PushingRuleOfMainContextPushesWhenItsMatchEndsOnFallthrough) {
 }
 
 // NlMainFallthroughPush.nl: a pushing rule of the main context is accepted only once its pushed context has returned
-// successfully. Its tentative match is not an accept point: at the end of the input ("<<") or when the lexer reads past
-// it and fails ("[[y", where only "[[x" continues "[["), the attempt is unknown text.
+// successfully. At the end of the input ("<<"), Tag has nothing to read. In "[[y", where only "[[x" continues "[[", the
+// lexer goes back to "[", but Tag cannot read the second "[": the unknown text ends there.
 TEST(NanolexTest, PushingRuleOfMainContextIsNotAcceptedWithoutItsPush) {
     using Lexer = NlMainFallthroughPushLexer<std::string>;
-    for (const std::string text : { "<<", "[[y" })
-    {
-        std::string input(text);
-        Lexer lexer(input);
-        ASSERT_EQ(Lexer::Lexeme::unknown_, lexer.lex()) << "text: " << text;
-        ASSERT_EQ(text, lexer.getMatchString());
-        ASSERT_EQ(0, lexer.getPops());
-        ASSERT_EQ(Lexer::Lexeme::eof_, lexer.lex());
-    }
+    std::string angles("<<");
+    Lexer anglesLexer(angles);
+    ASSERT_EQ(Lexer::Lexeme::unknown_, anglesLexer.lex());
+    ASSERT_EQ("<<", anglesLexer.getMatchString());
+    ASSERT_EQ(0, anglesLexer.getPops());
+    ASSERT_EQ(Lexer::Lexeme::eof_, anglesLexer.lex());
+
+    std::string brackets("[[y");
+    Lexer bracketsLexer(brackets);
+    ASSERT_EQ(Lexer::Lexeme::unknown_, bracketsLexer.lex());
+    ASSERT_EQ("[[", bracketsLexer.getMatchString());
+    ASSERT_EQ(0, bracketsLexer.getPops());
+    ASSERT_EQ(Lexer::Lexeme::_lexeme_4_, bracketsLexer.lex());
+    ASSERT_EQ("y", bracketsLexer.getMatchString());
+    ASSERT_EQ(Lexer::Lexeme::eof_, bracketsLexer.lex());
 }
 
 // NlMainFallthroughPush.nl: "{{" followed by 'a' ends the match of the pushing rule on a fallthrough; Tag reads "a" then

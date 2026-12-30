@@ -82,8 +82,9 @@ namespace RegularExpression
         bool    withState0 = false;         // a match ends with a goto _nl_state0
         bool    withNoread = false;         // a match ends with a goto _nl_state0_noread
         bool    withMatchStart = false;     // _nl_matchStart is needed
-        // Rollback in a pushed context (the main context has its own, in lex()): the states accepting no rule that a match
-        // may reach after a complete one. They fail with a goto _nl_rollback, back to the last state that isRemembered()
+        // Rollback to the last complete match: the states accepting no rule that a match may reach after a complete one,
+        // without another one in between. They fail with a goto _nl_rollback, back to the last state that isRemembered().
+        // In the main context, only the matches of pushing rules count: lex() goes back to the accept of a plain rule
         std::set<const State*>  afterMatch;
         LargeSets*  largeSets = nullptr;    // the tables of the lexer's large sets; null: every set is tested inline
 
@@ -95,6 +96,9 @@ namespace RegularExpression
         inline const char* failure() const { return withOnFailure ? "goto _nl_fail;" : "return false;"; }
         inline bool isPop(int idLex) const { return pops.find(idLex) != pops.end(); }
         inline bool isPush(int idLex) const { return pushCtx.find(idLex) != pushCtx.end(); }
+        // True if _nl_rollback goes back to a match of the rule (-1: none): any rule in a pushed context, a pushing rule in
+        // the main one
+        inline bool canRollbackTo(int idLex) const { return idLex >= 0 && (!isMainContext || isPush(idLex)); }
         // null when the rule has no trailing context
         inline const GiveBack* findGiveBack(int idLex) const
         {
@@ -134,9 +138,9 @@ namespace RegularExpression
 
         inline const std::vector<std::pair<const Set*, State*>>& getTransitions() const { return m_transitions; }
 
-        // True if a transition leads from this accepting state to one that accepts no rule, where the match may fail: a
-        // pushed context then remembers the match of this state, to go back to it.
-        bool isRemembered() const;
+        // True if the match of this accepting state is remembered, for _nl_rollback to go back to it: a transition leads
+        // to a state that accepts no rule, where the match may fail.
+        bool isRemembered(const EmissionContext& ctx) const;
 
         std::string toCpp(const EmissionContext& ctx) const;
     };
@@ -182,7 +186,7 @@ namespace RegularExpression
         // The automaton of the rules, built once for each list of rules.
         const Dfa& determinize();
         // See EmissionContext::afterMatch
-        std::set<const State*> findStatesAfterMatch() const;
+        std::set<const State*> findStatesAfterMatch(const EmissionContext& ctx) const;
 
     public:
         LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, const GiveBacks& giveBacks, Arena& arena);

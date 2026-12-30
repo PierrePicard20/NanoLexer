@@ -42,6 +42,7 @@ set (SRCS
 	HiddenRuleTestCase.cpp
 	PopRuleTestCase.cpp
 	PushedRollbackTestCase.cpp
+	MainRollbackTestCase.cpp
 	)
 
 set (HEADERS
@@ -61,6 +62,7 @@ set (GEN_HEADERS
 	${GEN_DIR}/RollbackLexer.h
 	${GEN_DIR}/SkipAttemptLexer.h
 	${GEN_DIR}/SkipOneCharLexer.h
+	${GEN_DIR}/MainRollbackFailureLexer.h
 	${GEN_DIR}/UnicodeLexer.h
 	${GEN_DIR}/CppKwLexer.h
 	${GEN_DIR}/KwMixLexer.h
@@ -158,6 +160,9 @@ set (NL_LEXERS
 	NlOctalClass
 	NlPopRule
 	NlPushedRollback
+	NlMainRollback
+	NlMainRollbackSkipOne
+	NlMainRollbackList
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

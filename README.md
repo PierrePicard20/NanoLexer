@@ -442,7 +442,14 @@ A pushed context chooses its matches as the main context does:
 - **The longest match wins, and a longer one that fails is given back.** With the rules `[0-9]` and `[0-9]\.\.[0-9]`, the lexer reads `1.` in `1.a` hoping for a range such as `1..5`; at the `a`, it goes back to `1`, and the next match starts at the `.`. The context fails only when there is no complete match to go back to: its failure action (`<<UNKNOWN>>`, `addOnCurrentContextFailure()`) runs only then.
 - **A complete match is accepted at the end of the input**: a pop rule `[a-z]+` pops there. The action of a rule that does not pop runs, then the context fails, as nothing closes it.
 - **A match is final once chosen.** No action has run for the longer match given up, so there is nothing to undo.
-- **A failed push is final in a pushed context**: if the context pushed by a rule fails, the context of this rule fails too, without trying a shorter match. Otherwise, unclosed nested contexts would be read again at each level, in exponential time. The main context differs: after a failed push, it goes back to its last accepted lexeme, if any. It never goes back to a shorter match of a pushing rule. A pushed context does: with a pushing rule `<` and a rule `"<!--"`, it reads `<!a` as `<`, and the pushed context reads `!a`.
+- **A failed push is final in a pushed context**: if the context pushed by a rule fails, the context of this rule fails too, without trying a shorter match. Otherwise, unclosed nested contexts would be read again at each level, in exponential time. The main context differs: after a failed push, it goes back to its last accepted lexeme, if any.
+
+Both kinds of context go back to a shorter match of a pushing rule, and push its context then: with a pushing rule `<` and a rule `"<!--"`, `<!a` is read as `<`, and the pushed context reads `!a`. In the main context, for this *late push*:
+
+- The last complete match is chosen, whether its rule pushes or not: with another rule `<=`, a failed `<==>` goes back to `<=`, not to `<`.
+- If the late push succeeds, the pushing rule is accepted, as after any push.
+- If it fails, the lexer goes back to its last accepted lexeme, and the effects of the pushed context on the `%state` members are undone. Without accepted lexeme, the text is unknown. With the default recovery, the unknown text ends where the pushed context failed, which may be before the furthest character read.
+- Only one push is tried: if it fails, the shorter match of another pushing rule is not.
 
 The example above generates:
 

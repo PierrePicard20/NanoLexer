@@ -394,9 +394,9 @@ namespace RegularExpression
             scode << "}";
     }
 
-    bool State::isRemembered() const
+    bool State::isRemembered(const EmissionContext& ctx) const
     {
-        return getIdLexAccepted() >= 0
+        return ctx.canRollbackTo(getIdLexAccepted())
             && std::any_of(m_transitions.begin(), m_transitions.end(), [](const auto& transition) { return transition.second->getIdLexAccepted() < 0; });
     }
 
@@ -476,7 +476,7 @@ namespace RegularExpression
             indent++;
         }
         // a pushing rule is accepted only once its pushed context has returned successfully: its tentative match is not
-        // an accept point
+        // an accept point, but it is remembered below
         if ((getIdLexAccepted() >= 0) && ctx.isMainContext && !isPush)
         {
             auto accept = "_nl_lexer->_nl_accept((Lexeme)" + std::to_string(getIdLexAccepted()) + ");";
@@ -487,16 +487,24 @@ namespace RegularExpression
             if (giveBack && giveBack->kind == GiveBack::Kind::keep)
                 accept = "if (getAcceptedLexeme() != (Lexeme)" + std::to_string(getIdLexAccepted()) + "){" + accept + "}";
             INDENT; scode << accept << std::endl;
+            // this accept is later than the match of a pushing rule: it wins over it. Not only when a transition leads to a
+            // state of afterMatch: one may be reached further, through states that are not in it
+            if (ctx.withRollback())
+            {
+                INDENT; scode << "_nl_lastMatch = -1;" << std::endl;
+            }
         }
-        auto remembered = !ctx.isMainContext && isRemembered();
+        auto remembered = isRemembered(ctx);
         if (remembered)
         {
             INDENT; scode << "_nl_lastMatch = " << GetId() << "; _nl_lastEnd = _nl_nbRead;" << std::endl;
         }
-        // a pushed context goes back to the last complete match, if there may be one
-        const char* failure = ctx.afterMatch.contains(this) ? "goto _nl_rollback;" : ctx.failure();
-        // In a pushed context, what a complete match does is written once, as an action may declare a label. The end of the
-        // input and a rollback go to it, at _nl_stateN_matched, with nothing to give back: _nl_c is then eof
+        // back to the last complete match, if there may be one
+        auto rollsBack = ctx.afterMatch.contains(this);
+        const char* failure = rollsBack ? "goto _nl_rollback;" : ctx.failure();
+        // What a complete match does in a pushed context, or for a pushing rule, is written once (in a pushed context, an
+        // action may declare a label). The end of the input and a rollback go to it, at _nl_stateN_matched, with nothing to
+        // give back: in a pushed context, _nl_c is then eof
         auto iterOnMatch = ctx.id2OnMatchCode.find(getIdLexAccepted());
         std::string onMatch = (iterOnMatch != ctx.id2OnMatchCode.end()) ? iterOnMatch->second : "";
         auto isPlain = !ctx.isMainContext && getIdLexAccepted() >= 0 && !isPush && !ctx.isPop(getIdLexAccepted());
@@ -505,7 +513,9 @@ namespace RegularExpression
         // a plain rule without action has nothing to do at the end of the input: the next match would fail there
         auto hasNothingToDo = isPlain && onMatch.empty();
         auto acceptsInPushedContext = !ctx.isMainContext && getIdLexAccepted() >= 0;
-        auto matchedAtEnd = !hasEnd && (givesBack || (acceptsInPushedContext && !hasNothingToDo));
+        // in a main context with a rollback, the push is tried at the end of the input too: it is the last complete match
+        auto pushesAtEnd = ctx.isMainContext && isPush && ctx.withRollback();
+        auto matchedAtEnd = !hasEnd && (givesBack || pushesAtEnd || (acceptsInPushedContext && !hasNothingToDo));
         auto withMatchedLabel = matchedAtEnd || remembered;
         auto printMatchedLabel = [&]() {
             if (withMatchedLabel)
@@ -527,7 +537,7 @@ namespace RegularExpression
             // the match is complete: the end of the input ends it as another character does
             scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue) goto _nl_state" << GetId() << "_matched;" << std::endl;
         }
-        else if (ctx.isMainContext)
+        else if (ctx.isMainContext && !rollsBack)
         {
             scode << "_nl_c = _nl_get(); if (_nl_c==_nl_eofValue) goto _nl_eof;" << std::endl;
         }
@@ -638,7 +648,7 @@ namespace RegularExpression
                 scode << next << "}" << std::endl;
             }
         }
-        else if (!ctx.isMainContext)
+        else if (!ctx.isMainContext || rollsBack)
         {
             INDENT; scode << failure << std::endl;
         }
@@ -1053,22 +1063,22 @@ namespace RegularExpression
         return scode.str();
     }
 
-    std::set<const State*> LexerContext::findStatesAfterMatch() const
+    std::set<const State*> LexerContext::findStatesAfterMatch(const EmissionContext& ctx) const
     {
-        std::set<const State*> reached;     // from an accepting state, accepting or not
+        std::set<const State*> reached;
         std::queue<const State*> toVisit;
         for (const auto& state : getStates())
-            if (state->getIdLexAccepted() >= 0)
+            if (ctx.canRollbackTo(state->getIdLexAccepted()))
                 toVisit.push(state.get());
         while (!toVisit.empty())
         {
             const auto* state = toVisit.front();
             toVisit.pop();
+            // an accepting state is another complete match, the one to go back to from there
             for (const auto& transition : state->getTransitions())
-                if (reached.insert(transition.second).second)
+                if (transition.second->getIdLexAccepted() < 0 && reached.insert(transition.second).second)
                     toVisit.push(transition.second);
         }
-        std::erase_if(reached, [](const State* state) { return state->getIdLexAccepted() >= 0; });
         return reached;
     }
 
@@ -1085,12 +1095,12 @@ namespace RegularExpression
         // a rule r/s where only r has a fixed length needs the beginning of its match: in the main context, the one of
         // the lexeme
         ctx.withMatchStart = !isMainContext && std::any_of(m_giveBacks.begin(), m_giveBacks.end(), [](const auto& pair) { return pair.second.kind == GiveBack::Kind::keep; });
+        ctx.afterMatch = findStatesAfterMatch(ctx);
         // Labels of state 0 targeted by the code of a sub context: state0 after a match that does not pop (the next match
         // starts with the next character), state0_noread when the character just read does not continue the match of an
         // accepting state and starts the next match.
         if (!isMainContext)
         {
-            ctx.afterMatch = findStatesAfterMatch();
             for (const auto& state : getStates())
             {
                 auto idLex = state->getIdLexAccepted();
@@ -1124,6 +1134,30 @@ namespace RegularExpression
             }
         }
         indent--;
+        if (ctx.withRollback())
+        {
+            // no longer match: back to the end of the last complete one, if any, and what its rule does
+            INDENT; scode << "_nl_rollback:" << std::endl;
+            indent++;
+            INDENT; scode << "if (_nl_lastMatch >= 0) _nl_nbRead = _nl_lastEnd;" << std::endl;
+            if (!isMainContext)
+            {
+                INDENT; scode << "_nl_c = _nl_eofValue;" << std::endl;
+            }
+            INDENT; scode << "switch (_nl_lastMatch){" << std::endl;
+            for (const auto& state : getStates())
+            {
+                if (state->isRemembered(ctx))
+                {
+                    INDENT; scode << "case " << state->GetId() << ": goto _nl_state" << state->GetId() << "_matched;" << std::endl;
+                }
+            }
+            INDENT; scode << "}" << std::endl;
+            // in the main context, an initial state may come here at the end of the input before any character: _nl_eof tells it, and
+            // fails as the main context does otherwise
+            INDENT; scode << (isMainContext ? "goto _nl_eof;" : ctx.failure()) << std::endl;
+            indent--;
+        }
         if (isMainContext)
         {
             INDENT; scode << "_nl_eof:" << std::endl;
@@ -1145,25 +1179,6 @@ namespace RegularExpression
             {
                 INDENT; scode << "return _nl_lexemeFound();" << std::endl;
             }
-            indent--;
-        }
-        if (ctx.withRollback())
-        {
-            // no longer match: back to the end of the last complete one, if any, and what its rule does
-            INDENT; scode << "_nl_rollback:" << std::endl;
-            indent++;
-            INDENT; scode << "if (_nl_lastMatch >= 0) _nl_nbRead = _nl_lastEnd;" << std::endl;
-            INDENT; scode << "_nl_c = _nl_eofValue;" << std::endl;
-            INDENT; scode << "switch (_nl_lastMatch){" << std::endl;
-            for (const auto& state : getStates())
-            {
-                if (state->isRemembered())
-                {
-                    INDENT; scode << "case " << state->GetId() << ": goto _nl_state" << state->GetId() << "_matched;" << std::endl;
-                }
-            }
-            INDENT; scode << "}" << std::endl;
-            INDENT; scode << ctx.failure() << std::endl;
             indent--;
         }
         if (onFailure.size())
