@@ -41,6 +41,7 @@ set (SRCS
 	OctalEscapeTestCase.cpp
 	HiddenRuleTestCase.cpp
 	PopRuleTestCase.cpp
+	PushedRollbackTestCase.cpp
 	)
 
 set (HEADERS
@@ -156,6 +157,7 @@ set (NL_LEXERS
 	NlOctal
 	NlOctalClass
 	NlPopRule
+	NlPushedRollback
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

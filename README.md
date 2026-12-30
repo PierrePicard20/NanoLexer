@@ -437,7 +437,14 @@ catch (const NanoLexerException& e)
 }
 ```
 
-... which generates:
+A pushed context chooses its matches as the main context does:
+
+- **The longest match wins, and a longer one that fails is given back.** With the rules `[0-9]` and `[0-9]\.\.[0-9]`, the lexer reads `1.` in `1.a` hoping for a range such as `1..5`; at the `a`, it goes back to `1`, and the next match starts at the `.`. The context fails only when there is no complete match to go back to: its failure action (`<<UNKNOWN>>`, `addOnCurrentContextFailure()`) runs only then.
+- **A complete match is accepted at the end of the input**: a pop rule `[a-z]+` pops there. The action of a rule that does not pop runs, then the context fails, as nothing closes it.
+- **A match is final once chosen.** No action has run for the longer match given up, so there is nothing to undo.
+- **A failed push is final in a pushed context**: if the context pushed by a rule fails, the context of this rule fails too, without trying a shorter match. Otherwise, unclosed nested contexts would be read again at each level, in exponential time. The main context differs: after a failed push, it goes back to its last accepted lexeme, if any. It never goes back to a shorter match of a pushing rule. A pushed context does: with a pushing rule `<` and a rule `"<!--"`, it reads `<!a` as `<`, and the pushed context reads `!a`.
+
+The example above generates:
 
 ```cpp
     // [...]
@@ -622,7 +629,7 @@ lexGen.addExpression("\\.\\.",           "dots");
 - The longest match and the priority between rules use the length of `r` and `s` together: above, `bound` wins over `number` on `1..`, as it reads three characters and not two.
 - `r` or `s` must have a fixed length, the same for all the texts it matches: `a+/bc` and `ab/c+` are valid, `a+/b+` is an error. `*`, `+`, `?`, `{n,}` and `{n,m}` do not have a fixed length, nor does an alternative between texts of different lengths. `r` must not match the empty text (`a*/b` is an error).
 - With the [line ends](#line-ends) chosen by the option `lineEnds`, `[a-z]+/\n` gives back the whole line end: `\r\n` with `CrLf`, the three bytes of LS in UTF-8 with `LsPs`.
-- In a pushed context, there is no way back to a shorter match once `s` has started: if `s` fails after its first character, the whole context fails, and its pushing rule with it. With the rules above in a pushed context, `1.x` is fine (`number` matches `1.`), but with only `bound`, `integer` and a rule for `.`, it makes the context fail, where the main context would go back to `1`. A rule whose `s` is a single character does not have this problem.
+- When `s` fails, the lexer goes back to the shorter match, in a pushed context too (see [Contexts](#contexts)): with only `bound`, `integer` and a rule for `.`, `1.5` gives `1`, `.`, then `5`.
 
 To match the character `/` itself, write `\/`, `"/"` or `[/]`, or use `addVerbatimExpression()`.
 
@@ -642,7 +649,7 @@ lexGen.addExpression("[ \\n]",       "blank");
 - `$` applies to the whole rule: `a|b$` is `(a|b)$`. It cannot be used with a trailing context (`a/b$` is an error) nor end a macro, and `r` must not match the empty text (`$` alone and `a*$` are errors).
 - In the longest match, the line end counts as one character, and so does the end of the input: above, `last_word` wins over `word` in both cases, whatever the order of the rules.
 - `$` knows only `\n` by itself: `[a-z]+$` matches before `\r\n`, a lone `\r`, NEL, LS, PS, VT or FF only with the [option](#line-ends) `lineEnds` that reads it as `\n`.
-- In a pushed context, a pop rule `r$` also succeeds at the end of the input, where the context fails otherwise. A pushing rule `r$` fails there, as the pushed context has nothing to read.
+- In a pushed context, a rule `r$` also matches at the end of the input, where it wins over a match of the same length without `$`. A pushing rule `r$` fails there, as the pushed context has nothing to read.
 - Everywhere else, `$` is an ordinary character: `a$|b`, `(a$)`, `a$/b`.
 
 > **Pitfall:** do not end a `//` comment by a pop rule `[^\n]+$` in a context of its own. It needs at least one character, so an empty comment (`//` just before a line end) makes the context fail. The single rule `"//".*$` handles both.

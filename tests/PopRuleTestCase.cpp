@@ -70,3 +70,19 @@ TEST(PopRuleTest, CharacterIsGivenBackInAContextWithALineStartRule) {
 TEST(PopRuleTest, CharacterIsGivenBackInAContextWithATrailingContext) {
     EXPECT_EQ((Lexemes{ {L::code_, "#0042"}, {L::semicolon_, ";"} }), lexAll("#0042;"));
 }
+
+// Nothing follows the match: it is complete all the same.
+TEST(PopRuleTest, MatchEndedByTheEndOfTheInput) {
+    const std::string text = "$user";
+    Lexer lexer(text);
+    EXPECT_EQ((Lexemes{ {L::variable_, "$user"} }), lexAll(lexer));
+    EXPECT_EQ("$user", lexer.getSeenByPop());
+}
+
+// The variable is complete, but nothing closes the string.
+TEST(PopRuleTest, EndOfInputStillFailsAnUnclosedContext) {
+    const std::string text = R"("Hello $user)";
+    Lexer lexer(text);
+    EXPECT_EQ((Lexemes{ {L::unknown_, text} }), lexAll(lexer));
+    EXPECT_EQ(text, lexer.getSeenByPop());
+}

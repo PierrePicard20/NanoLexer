@@ -82,11 +82,17 @@ namespace RegularExpression
         bool    withState0 = false;         // a match ends with a goto _nl_state0
         bool    withNoread = false;         // a match ends with a goto _nl_state0_noread
         bool    withMatchStart = false;     // _nl_matchStart is needed
+        // Rollback in a pushed context (the main context has its own, in lex()): the states accepting no rule that a match
+        // may reach after a complete one. They fail with a goto _nl_rollback, back to the last state that isRemembered()
+        std::set<const State*>  afterMatch;
         LargeSets*  largeSets = nullptr;    // the tables of the lexer's large sets; null: every set is tested inline
 
         // Code runs at _nl_state0, before the first character of a match. A match can then only start there: never with a
         // character already read (_nl_state0_noread), and a transition to s0 goes to _nl_state0_continue
-        inline bool withStartCode() const { return withMatchStart || testsLineStart; }
+        inline bool withStartCode() const { return withMatchStart || testsLineStart || withRollback(); }
+        inline bool withRollback() const { return !afterMatch.empty(); }
+        // The statement leaving a pushed context that fails
+        inline const char* failure() const { return withOnFailure ? "goto _nl_fail;" : "return false;"; }
         inline bool isPop(int idLex) const { return pops.find(idLex) != pops.end(); }
         inline bool isPush(int idLex) const { return pushCtx.find(idLex) != pushCtx.end(); }
         // null when the rule has no trailing context
@@ -127,6 +133,10 @@ namespace RegularExpression
         inline bool isReferenced() const { return m_nbRef > 0; }
 
         inline const std::vector<std::pair<const Set*, State*>>& getTransitions() const { return m_transitions; }
+
+        // True if a transition leads from this accepting state to one that accepts no rule, where the match may fail: a
+        // pushed context then remembers the match of this state, to go back to it.
+        bool isRemembered() const;
 
         std::string toCpp(const EmissionContext& ctx) const;
     };
@@ -171,6 +181,8 @@ namespace RegularExpression
 
         // The automaton of the rules, built once for each list of rules.
         const Dfa& determinize();
+        // See EmissionContext::afterMatch
+        std::set<const State*> findStatesAfterMatch() const;
 
     public:
         LexerContext(const std::string& name, bool isMain, int lexemeCount, const std::set<int>& pops, const GiveBacks& giveBacks, Arena& arena);

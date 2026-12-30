@@ -131,12 +131,11 @@ TEST(TrailingContextTest, ContextWithFailureAction) {
     checkContexts("[cdd", { {C::unknown_, "[cd"}, {C::word_, "d"} }, "fail:[cd|");
 }
 
-// A documented limit: a pushed context has no rollback. After "1.", the 's' of "[0-9]+/\.\." fails after its first
-// character: the context fails, although "1" then "." match. The main context goes back to "1" (see
-// RollbackReturnsToTheEndOfR).
-TEST(TrailingContextTest, SFailingAfterItsFirstCharacterFailsThePushedContext) {
-    checkContexts("{1.c}}", { {C::unknown_, "{1.c"}, {C::unknown_, "}"}, {C::unknown_, "}"} }, "");
-    checkContexts("{1c.c}}", { {C::block_, "{1c.c}}"} }, "");    // 's' fails on its first character: no limit
+// After "1.", the 's' of "[0-9]+/\.\." fails: the pushed context goes back to "1", then reads ".", as the main context does
+// (see RollbackReturnsToTheEndOfR).
+TEST(TrailingContextTest, SFailingAfterItsFirstCharacterGoesBackToTheShorterMatch) {
+    checkContexts("{1.c}}", { {C::block_, "{1.c}}"} }, "");
+    checkContexts("{1c.c}}", { {C::block_, "{1c.c}}"} }, "");    // 's' fails on its first character: only that character is given back
 }
 
 // NlTrailingRollback.nl: the pushes of "a/bcd" and "x/yzz+" fail, after "abc" and "xyz" have been accepted, further than
