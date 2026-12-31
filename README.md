@@ -244,6 +244,53 @@ The choice is made for each lexer object; the lexer does not have to be generate
 
 > **Warning: `Nel` with `codeUnits` on a `std::string` holding Windows-1252.** The option `codeUnits` reads each byte as the Latin-1 character of the same value, so the byte `0x85` is NEL. In Windows-1252, this byte is the ellipsis `…`: with `Nel` on, every ellipsis is a line end.
 
+### Line and column of a lexeme: `%locations`
+
+With `%locations` in the definitions section (`LexerGenerator::setLocations(true)` with the library), the generated lexer gives the line and column of the current lexeme:
+
+```
+%locations
+%%
+[a-z]+      %name word
+[ \t\n]+    {}
+```
+
+```cpp
+std::string input = "ab cd\n  ef";
+WordsLexer lexer(input);
+while (lexer.lex() != WordsLexer::Lexeme::eof_)
+{
+    WordsLexer::Location begin = lexer.getBeginLocation(), end = lexer.getEndLocation();
+    std::cout << lexer.getMatchString() << " " << begin.line << ":" << begin.column << "-" << end.line << ":" << end.column << "\n";
+}
+// ab 1:1-1:3
+// cd 1:4-1:6
+// ef 2:3-2:5
+```
+
+- `getBeginLocation()` is the location of the first character of the lexeme, `getEndLocation()` the one just after its last character. As `getMatchString()`, they describe the current lexeme until the next call to `lex()`, unknown text included, and the end follows `less()`, `get()` and `unget()`. At the end of the input (`eof_`), both are the location after the last character.
+- Lines and columns start at 1. **A column counts characters**, as the rules read them (see [Unicode](#unicode)): it is neither a position in the string nor a displayed width. A tab is one character, and so are a wide character and a combining accent. A byte order mark counts too: the text after it starts at 1:2.
+- A new line starts after each `\n`, and after the other line ends chosen by the [option](#line-ends) `lineEnds`. Without the option, the `\r` of `\r\n` is the last character of its line, and a `\r` alone does not end a line.
+- The automaton is the same. A lexeme begins where the previous one ends: `lex()` locates the end of each lexeme, ignored ones included, by reading its text a second time, so the option has a cost even if no location is asked for. A lexeme is not read again for each call to `getEndLocation()`, unless an action moves its end.
+- Although `const`, `getEndLocation()` is **not thread-safe**: two threads may not call it on the same lexer at the same time.
+
+Two more constructors take a start location, for a text that is a fragment of a larger one (a script in an HTML page):
+
+```cpp
+WordsLexer lexer(input, { 12, 9 });                                                 // begins at line 12, column 9
+WordsLexer lexer(input, {.lineEnds = WordsLexer::LineEnds::Ascii}, { 12, 9 });
+```
+
+- The start column applies to the first line only: the next line begins at column 1.
+- **The start column acts on the anchor `^`**: if it is greater than 1, the input begins in the middle of a line, and a rule `^r` does not match there. It has no other effect on the lexemes.
+- The line and the column must be at least 1: an `assert` checks it in Debug.
+- `WordsLexer lexer(input, {})` does not compile with `%locations`: `{}` may be the options or the start location. Write `WordsLexer lexer(input)`.
+
+In the actions, both are called without prefix, as `getMatchString()`:
+
+- the main-context actions, including the default, unknown and end-of-input actions, may call both;
+- the actions of a pushed context, including its `<<UNKNOWN>>`, may call `getBeginLocation()` only: it is the beginning of the whole lexeme (the `/*` of a comment), not of the match of the rule. `getEndLocation()` fails an `assert` in Debug, as the generated code may already have read the character after the match.
+
 ### Giving the end of a lexeme back: `less`
 
 Next to `getMatchString()` and `getMatchLength()`, an action of the main context can call `less(n)`, as `yyless(n)` in Lex: the lexeme keeps its first `n` positions, and the rest of the matched text is read again by the next call to `lex()`. `getMatchString()` and `getMatchLength()` then return the shortened lexeme, in the action and to the caller of `lex()`.
@@ -667,7 +714,7 @@ To match the character `$` itself at the end of a rule, write `\$`, `"$"` or `[$
 
 ### Beginning of line
 
-A `^` that is the first character of a rule is an anchor: `^r` matches `r` only when the match starts at the beginning of the input or just after a `\n`.
+A `^` that is the first character of a rule is an anchor: `^r` matches `r` only when the match starts at the beginning of the input or just after a `\n`. (With [`%locations`](#line-and-column-of-a-lexeme-locations), a start column greater than 1 means that the input does not begin a line.)
 
 ```cpp
 lexGen.addExpression("^#[a-z]+",     "directive");    // "#if #if\n" gives directive "#if", " ", text "#if", "\n"

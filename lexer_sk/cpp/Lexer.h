@@ -81,7 +81,7 @@ namespace NanoLexer
             // Every code unit of the input is one character, not decoded: for a std::string holding Latin-1, or UCS-2.
             // Without it, a 1-byte CharT is read as UTF-8 and a 2-byte CharT as UTF-16; a 4-byte CharT is never decoded.
             bool codeUnits = false;
-        };
+        };$(LocationType)
 
 		enum class Lexeme
 		{
@@ -260,7 +260,7 @@ namespace NanoLexer
 
             inline std::basic_string_view<CharT, Traits> getMatchString() const { return _nl_lexer->getMatchString(); }
             inline int getMatchLength() const { return _nl_lexer->getMatchLength(); }
-            inline Lexeme getAcceptedLexeme() const { return _nl_lexer->getAcceptedLexeme(); }
+            inline Lexeme getAcceptedLexeme() const { return _nl_lexer->getAcceptedLexeme(); }$(LocationStateMembers)
 
             // Gives the end of the lexeme back, as yyless(n) in Lex: the lexeme keeps its first n positions (n counts
             // positions of the input, as getMatchLength()) and the next call to lex() reads the rest again.
@@ -358,11 +358,11 @@ $(LexerContextsMethods)
     public:
         // See Options. Two constructors rather than a default argument: a default member initializer of Options cannot
         // be used by a default argument inside the class that declares it.
-        $(LexerName)Lexer(const _nl_String& in) : $(LexerName)Lexer(in, Options{}) {}
-        $(LexerName)Lexer(const _nl_String& in, Options options)
-            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_lineEnds{ options.lineEnds }, _nl_codeUnits{ options.codeUnits }, current{ this }, _nl_saved{ this }
+        $(LexerName)Lexer(const _nl_String& in) : $(LexerName)Lexer(in, Options{}) {}$(LocationConstructors)
+        $(LexerName)Lexer(const _nl_String& in, Options options$(LocationParameter))
+            :_nl_start{ in.cbegin() }, _nl_end{ in.cend() }, _nl_begin{ in.cbegin() }, _nl_lineEnds{ options.lineEnds }, _nl_codeUnits{ options.codeUnits }$(LocationInitializers), current{ this }, _nl_saved{ this }
 		{
-            _nl_accepted = Lexeme::unknown_;
+            _nl_accepted = Lexeme::unknown_;$(LocationCheck)
             current._nl_onCreate();
 		}
 
@@ -373,20 +373,20 @@ $(LexerContextsMethods)
         // Text of the current lexeme read so far, valid as long as the input string is.
         inline std::basic_string_view<CharT, Traits> getMatchString() const {return std::basic_string_view<CharT, Traits>(_nl_start, _nl_start + current._nl_nbRead);}
         inline Lexeme getAcceptedLexeme() const {return _nl_accepted;}
-        inline int getMatchLength() const {return current._nl_nbRead;}
+        inline int getMatchLength() const {return current._nl_nbRead;}$(LocationAccessors)
 
         $(ReturnType) lex()
         {
             while (true)
             {
-                // the previous lexeme stays readable by getMatchString() until the next call
+                // the previous lexeme stays readable by getMatchString() until the next call$(LocationNextLexeme)
                 _nl_start += current._nl_nbRead;
                 current._nl_nbRead = 0;
                 _nl_inOnMatch = false;  // also after an action that threw
                 current._nl_onStartLex();
                 _nl_accepted = Lexeme::unknown_;
                 _nl_saved = current;
-                if (current._nl_main())
+                if ($(LocationGuard)current._nl_main())
                 {
                     if (current._nl_nbRead > _nl_saved._nl_nbRead)
                         current = _nl_saved;    // rollback to the last accept$(KeywordLookup)
@@ -440,7 +440,7 @@ $(PrivateMembers)
         typename _nl_String::const_iterator _nl_end;     // end of the input
         const typename _nl_String::const_iterator _nl_begin;   // beginning of the input
         const LineEnds  _nl_lineEnds;
-        const bool      _nl_codeUnits;
+        const bool      _nl_codeUnits;$(LocationFields)
         bool            _nl_inOnMatch = false;  // a main-context action other than the eof action is running: less(), get(), unget() and accept() are allowed
         Lexeme          _nl_accepted;
         _nl_State       current;
@@ -463,7 +463,7 @@ $(PrivateMembers)
         // before a '\n' at 'pos' is never a line end: with CrLf it is the start of the line end "\r\n", else it is an
         // ordinary character.
         bool _nl_afterLineEnd(typename _nl_String::const_iterator pos) const
-        {
+        {$(LocationLineStart)
             if (pos == _nl_begin || *(pos - 1) == CharT('\n'))
                 return true;
             if (_nl_lineEnds == LineEnds::None)
@@ -506,7 +506,7 @@ $(PrivateMembers)
         {
             _nl_accepted = l;
             _nl_saved = current;
-        }$(KeywordTables)$(LargeSets)
+        }$(KeywordTables)$(LargeSets)$(LocationMembers)
 
     public:
 $(Members)

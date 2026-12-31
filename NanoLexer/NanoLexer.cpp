@@ -197,6 +197,99 @@ namespace
 )";
 		return code + "        }";
 	}
+
+	// The placeholders of the skeleton for the locations (%locations), each with its code. They stand at the end of
+	// existing lines or inside them: without the option they are empty and the header is unchanged.
+	std::vector<std::pair<std::string, std::string>> locationsCode(const std::string& lexerName)
+	{
+		const auto lexer = lexerName + "Lexer";
+		return {
+			{ "$(LocationType)", R"(
+
+        // A point of the input, both numbers starting at 1. A column counts characters, as the rules read them (a UTF-8
+        // sequence, a surrogate pair, a tab or a byte order mark is one character): it is not a displayed width.
+        // A new line starts after each line end read by the lexer: '\n', and those of the option lineEnds.
+        struct Location
+        {
+            int line = 1;
+            int column = 1;
+        };)" },
+			{ "$(LocationStateMembers)", R"(
+            inline Location getBeginLocation() const { return _nl_lexer->getBeginLocation(); }
+            // Not in a pushed-context action (an assert checks it).
+            inline Location getEndLocation() const { return _nl_lexer->getEndLocation(); })" },
+			{ "$(LocationConstructors)", R"(
+        // The input is a fragment of a larger text, where it begins at 'start'. The start column applies to the first
+        // line only. If it is not 1, the input begins in the middle of a line: a rule ^r does not match there.
+        )" + lexer + "(const _nl_String& in, Location start) : " + lexer + R"((in, Options{}, start) {}
+        )" + lexer + "(const _nl_String& in, Options options) : " + lexer + "(in, options, Location{}) {}" },
+			{ "$(LocationParameter)", ", Location start" },
+			{ "$(LocationInitializers)", ", _nl_startsLine{ start.column == 1 }, _nl_beginLocation{ start }, _nl_endPoint{ in.cbegin() }, _nl_endLocation{ start }" },
+			{ "$(LocationCheck)", R"(
+            assert(start.line >= 1 && start.column >= 1 && "the start location is before 1:1");)" },
+			{ "$(LocationAccessors)", R"(
+
+        // Beginning of the current lexeme and its end, just after its last character, until the next call to lex(). At the
+        // end of the input (eof_), both are the location after the last character.
+        Location getBeginLocation() const { return _nl_beginLocation; }
+        // Not in a pushed-context action: the generated code may already have read the character after the match.
+        // Not thread-safe, although const: two threads may not call it on one lexer at the same time.
+        Location getEndLocation() const
+        {
+            assert(!_nl_inAutomaton && "getEndLocation() in a pushed-context action");
+            return _nl_locateEnd();
+        })" },
+			{ "$(LocationNextLexeme)", R"(
+                _nl_beginLocation = _nl_locateEnd();    // a lexeme begins where the previous one ends)" },
+			{ "$(LocationGuard)", "_nl_AutomatonGuard _nl_guard{ _nl_inAutomaton }; " },
+			{ "$(LocationLineStart)", R"(
+            if (pos == _nl_begin)
+                return _nl_startsLine;)" },
+			// before the states: an initializer of a %state member may ask for a location
+			{ "$(LocationFields)", R"(
+        const bool      _nl_startsLine;     // the start column is 1: the input begins at the beginning of a line
+        Location        _nl_beginLocation;  // of the current lexeme
+        // The last end located, and its location: read again only if an action moves the end.
+        mutable typename _nl_String::const_iterator _nl_endPoint;
+        mutable Location _nl_endLocation;
+        bool            _nl_inAutomaton = false;    // the automaton is running, with the pushed-context actions)" },
+			{ "$(LocationMembers)", R"(
+
+        // Sets _nl_inAutomaton while the automaton runs, also when an action throws.
+        struct _nl_AutomatonGuard
+        {
+            bool& _nl_flag;
+            explicit _nl_AutomatonGuard(bool& _nl_f) : _nl_flag{ _nl_f } { _nl_flag = true; }
+            ~_nl_AutomatonGuard() { _nl_flag = false; }
+            _nl_AutomatonGuard(const _nl_AutomatonGuard&) = delete;
+            _nl_AutomatonGuard& operator=(const _nl_AutomatonGuard&) = delete;
+        };
+
+        // The location of the end of the text read in the current lexeme. The characters are read again by _nl_get(), from
+        // the beginning of the lexeme.
+        Location _nl_locateEnd() const
+        {
+            const int _nl_length = current._nl_nbRead;
+            if (_nl_endPoint == _nl_start + _nl_length)
+                return _nl_endLocation;
+            // some text was read: lex() was called, so the lexer is not a const object
+            auto& _nl_reader = const_cast<_nl_State&>(current);
+            Location _nl_location = _nl_beginLocation;
+            _nl_reader._nl_nbRead = 0;
+            while (_nl_reader._nl_nbRead < _nl_length)
+            {
+                if (_nl_reader._nl_get() == '\n')
+                    _nl_location.line++, _nl_location.column = 1;
+                else
+                    _nl_location.column++;
+            }
+            _nl_reader._nl_nbRead = _nl_length;
+            _nl_endPoint = _nl_start + _nl_length;
+            _nl_endLocation = _nl_location;
+            return _nl_location;
+        })" },
+		};
+	}
 }
 
 namespace NanoLexer
@@ -777,6 +870,9 @@ namespace NanoLexer
 		variables.emplace_back("$(KeywordTables)", keywordTables.empty() ? "" : keywordTablesCode(hostCases, exactEntries, anyCaseEntries));
 		// nothing without a large set: the header is the same as before tables existed
 		variables.emplace_back("$(LargeSets)", largeSets.toCpp());
+		// nothing without the option: the header is unchanged
+		for (const auto& [placeholder, code] : locationsCode(lexerName))
+			variables.emplace_back(placeholder, locations ? code : "");
 		variables.emplace_back("$(PublicMembers)", publicMembers);
 		variables.emplace_back("$(ProtectedMembers)", protectedMembers);
 		variables.emplace_back("$(PrivateMembers)", privateMembers);
@@ -899,6 +995,10 @@ namespace NanoLexer
 	void LexerGenerator::setKeywordsTable(bool on)
 	{
 		keywordsTable = on;
+	}
+	void LexerGenerator::setLocations(bool on)
+	{
+		locations = on;
 	}
 	void LexerGenerator::setUnknownRecovery(UnknownRecovery recovery)
 	{

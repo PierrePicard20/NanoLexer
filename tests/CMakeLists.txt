@@ -43,10 +43,12 @@ set (SRCS
 	PopRuleTestCase.cpp
 	PushedRollbackTestCase.cpp
 	MainRollbackTestCase.cpp
+	LocationsTestCase.cpp
 	)
 
 set (HEADERS
 	checkLexemes.h
+	checkLocations.h
 	expressionError.h
 	LexerFixture.h
 	setHelpers.h
@@ -163,6 +165,13 @@ set (NL_LEXERS
 	NlMainRollback
 	NlMainRollbackSkipOne
 	NlMainRollbackList
+	NlLocations
+	NlLocationsSkipOne
+	NlLocationCharacters
+	NlLocationPairs
+	NlLocationLineStart
+	NlLocationPushedEnd
+	NlLocationActions
 	)
 set (NL_HEADERS)
 foreach (lexer ${NL_LEXERS})

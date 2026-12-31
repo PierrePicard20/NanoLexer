@@ -311,6 +311,7 @@ namespace NanoLexer
 		int recoveryLine = 0;
 		auto recovery = LexerGenerator::UnknownRecovery::SkipAttempt;
 		int keywordsTableLine = 0;	// line of %keywords_table, 0 without it
+		int locationsLine = 0;	// line of %locations, 0 without it
 
 		// actions may span several lines: they are scanned in the whole text, its lines joined by '\n'
 		auto lines = splitLines(text);
@@ -478,6 +479,15 @@ namespace NanoLexer
 						errors.push_back({ number, "%keywords_table takes no argument" });
 					else
 						keywordsTableLine = number;
+				}
+				else if (section == Section::definitions && directive == "%locations")
+				{
+					if (locationsLine)
+						errors.push_back({ number, "duplicate %locations, already declared at line " + std::to_string(locationsLine) });
+					else if (!argument.empty())
+						errors.push_back({ number, "%locations takes no argument" });
+					else
+						locationsLine = number;
 				}
 				else if (section == Section::rules && directive == "%default")
 				{
@@ -805,6 +815,7 @@ namespace NanoLexer
 		generator->addStateMembers(stateMembers);
 		generator->setUnknownRecovery(recovery);
 		generator->setKeywordsTable(keywordsTableLine != 0);
+		generator->setLocations(locationsLine != 0);
 		if (userCode.find_first_not_of(" \t\n") != std::string::npos)
 			generator->addMembers(userCode);
 

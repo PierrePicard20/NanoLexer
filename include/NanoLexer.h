@@ -146,6 +146,12 @@ namespace NanoLexer
 		void setKeywordsTable(bool on);
 		inline bool hasKeywordsTable() const { return keywordsTable; }
 
+		// Locations (off by default): the generated lexer gives the line and column of the current lexeme, by
+		// getBeginLocation() and getEndLocation(), and has constructors taking a start location. lex() then reads
+		// each lexeme a second time, to count its lines and columns. The automaton is the same.
+		void setLocations(bool on);
+		inline bool hasLocations() const { return locations; }
+
 		// An information message of generateLexer() on a rule of the main context: neither an error nor a warning, it
 		// changes nothing to the generation (a keyword left in the automaton, and why).
 		struct Info
@@ -308,6 +314,7 @@ namespace NanoLexer
 		std::vector<std::string>																declaredLexemes;
 		bool																					isLexerGenerated = false;	// generateLexer() can be called once
 		bool																					keywordsTable = false;
+		bool																					locations = false;
 		std::vector<Info>																		infos;
 		std::vector<Warning>																	warnings;
 

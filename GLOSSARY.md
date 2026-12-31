@@ -44,7 +44,7 @@ _Avoid_: dead rule, useless rule, shadowed rule
 **Internal name**: a name of the generated lexer that is not part of its API, such as its position in the input, the methods running the actions and the context methods. Every internal name starts with the reserved prefix `_nl_` (context methods: `_nl_ctx_<context name>`), so that description code cannot collide with one by accident.
 _Avoid_: reserved word
 
-**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, `accept`, `eof`, `Options`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
+**Lexer API**: the names of the generated lexer that description code and callers are meant to use (`lex`, `getMatchString`, `getMatchLength`, `getAcceptedLexeme`, `Lexeme`, `less`, `get`, `unget`, `accept`, `eof`, `Options`, with locations `Location`, `getBeginLocation` and `getEndLocation`, ..., and `current`, through which the user code section reaches the lexer state). They carry no prefix.
 
 **Macro**: a named regular expression, not tied to any context, that rules reference by name.
 
@@ -70,5 +70,8 @@ _Avoid_: char (for an element of the input string)
 **Large set**: a character set of a transition with more intervals than a threshold (8). The generated lexer holds it once, as a table of its intervals that every transition on the set, or on its complement, searches; a smaller set is an inline condition in each transition.
 
 **Position**: one element (code unit) of the input string. The match string and the match length are counted in positions, and so is the argument of `less(n)`; `get()` and `unget()` move by characters.
+
+**Location**: a point of the input given as a line and a column, both starting at 1; the column counts characters. A lexeme has two: its beginning, and its end, just after its last character. A new line starts after each line end read by the lexer, so a rule with the anchor `^` can match exactly where the column is 1. The input starts at line 1, column 1, unless the user of the lexer gives another start location, for a text that is a fragment of a larger one.
+_Avoid_: position (an index in the input string)
 
 **Line end**: the character `\n`; for the anchor `$`, also the end of the input. The user of a generated lexer may choose, with an option of its constructor, other line ends that it reads as a single `\n`, for all the rules: `\r\n`, a `\r` not followed by `\n`, NEL (U+0085), LS and PS (U+2028, U+2029), VT and FF (U+000B, U+000C). A character not chosen is an ordinary character for `.`, `^` and `$`.
