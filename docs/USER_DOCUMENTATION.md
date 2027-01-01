@@ -114,7 +114,7 @@ let
 
 - `%name Calc` names the lexer: the class is `CalcLexer`, in `CalcLexer.h`. Without it, the name is the one of the file.
 - The text between `%{` and `%}` is copied before the class: include directives, types used by the actions.
-- `Digit [0-9]` defines a **macro**, an expression that the rules and the next macros use as `{Digit}`. A macro is always taken as a whole: if `M` is `a|b`, `x{M}` is `x(a|b)`. Name macros with letters and `_`, without digits.
+- `Digit [0-9]` defines a **macro**, an expression that the rules and the next macros use as `{Digit}`. A macro is always taken as a whole: if `M` is `a|b`, `x{M}` is `x(a|b)`. The name of a macro is an identifier: letters, digits and `_`, not starting with a digit.
 - Other directives turn options on. They are presented along this guide, and listed in the [reference](#directives-of-a-description-file).
 
 **Rules**, between the two `%%`. A rule is a pattern, then optional commands (`%name`, `%push`, `%pop`), then an optional action between braces:

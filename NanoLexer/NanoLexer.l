@@ -189,7 +189,7 @@ Utf8Char            [\xC2-\xDF][\x80-\xBF]|\xE0[\xA0-\xBF][\x80-\xBF]|[\xE1-\xEC
 <INITIAL,CLASS,QUOTED>\\{Utf8Char}				{prevRowPosition = rowPosition;rowPosition++; yylval.character = decodeUtf8(yytext + 1); return _CHAR_;}
 <INITIAL,CLASS,QUOTED>\\?[\x80-\xFF][\x80-\xBF]*	{prevRowPosition = rowPosition;rowPosition++; yylval.character = scanError(ctx, "Invalid UTF-8"); return _CHAR_;}
 <INITIAL,CLASS,QUOTED>[^\\]|(\\.)				{prevRowPosition = rowPosition;rowPosition++; yylval.character = (yytext[0]=='\\')?yytext[1]:yytext[0]; return _CHAR_;}
-\{[a-zA-Z][a-zA-Z_\-]*\}		{prevRowPosition = rowPosition;rowPosition+=yyleng; ctx.macroName = yytext+1; ctx.macroName.pop_back(); return _MACRO_;}
+\{[a-zA-Z_][a-zA-Z0-9_\-]*\}	{prevRowPosition = rowPosition;rowPosition+=yyleng; ctx.macroName = yytext+1; ctx.macroName.pop_back(); return _MACRO_;	/* no macro has a '-' in its name: accepted to report an unknown macro, clearer than a syntax error */}
 
 %%
 

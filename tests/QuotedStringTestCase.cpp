@@ -47,6 +47,7 @@ TEST_F(LexerFixture, QuotedStringKeepsCharacterEscapes) {
 TEST_F(LexerFixture, QuotedMacroReferenceIsText) {
     auto expected = "s0:'x'->s1;\ns1:'{'->s2;\ns2:'L'->s3;\ns3:'}'->accept 1;\n";
     ASSERT_EQ(expected, generateDebugStr({ "x\"{L}\"" }));
+    ASSERT_EQ("s0:'{'->s1;\ns1:'a'->s2;\ns2:'1'->s3;\ns3:'}'->accept 1;\n", generateDebugStr({ "\"{a1}\"" }));
 
     LexerGenerator generator("test");
     generator.addMacro("[0-9]", "L");

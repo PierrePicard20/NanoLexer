@@ -107,6 +107,27 @@ TEST(DescriptionReaderTest, BadRegexInRuleIsLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(4): syntax error at row 5" }, errorsOf("%%\nabc\n\na|(b]|c\n"));
 }
 
+// The name of a macro is an identifier: it may contain digits and start with '_'.
+TEST(DescriptionReaderTest, MacroNameWithDigitOrLeadingUnderscore) {
+    LexerGenerator handBuilt("HandBuilt");
+    handBuilt.addMacro("[0-9a-f]{2}", "Hex2");
+    handBuilt.addMacro("x{Hex2}", "_Hex");
+    handBuilt.addExpression("{Hex2}+");
+    handBuilt.addExpression("{_Hex}");
+
+    auto description = readDescription(
+R"nl(%name Parsed
+Hex2 [0-9a-f]{2}
+_Hex x{Hex2}
+%%
+{Hex2}+
+{_Hex}
+)nl", "test.nl");
+
+    ASSERT_EQ(std::vector<std::string>{}, description.errors);
+    ASSERT_EQ(debugStringOf(handBuilt), debugStringOf(*description.generator));
+}
+
 TEST(DescriptionReaderTest, UnknownMacroInRuleIsLocated) {
     ASSERT_EQ(std::vector<std::string>{ "test.nl(2): Unknown macro identifier 'ReaderUndefined'" }, errorsOf("%%\n{ReaderUndefined}\n"));
 }

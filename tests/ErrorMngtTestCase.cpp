@@ -376,6 +376,18 @@ static std::string expressionError(const std::string& expr)
     return errors.size() == 1 ? errors[0] : std::to_string(errors.size()) + " errors";
 }
 
+// The message gives the whole name, digits included. No macro can have a '-' in its name, but the error is the same.
+TEST(ErrorTest, UnknownMacroIsNamedInFull) {
+    ASSERT_EQ("Unknown macro identifier 'Hex2' in expression 'myExpression'", expressionError("{Hex2}"));
+    ASSERT_EQ("Unknown macro identifier '_Hex' in expression 'myExpression'", expressionError("{_Hex}"));
+    ASSERT_EQ("Unknown macro identifier 'My-Hex' in expression 'myExpression'", expressionError("{My-Hex}"));
+}
+
+// A macro cannot be used inside brackets.
+TEST(ErrorTest, MacroReferenceInsideBracketsIsASyntaxError) {
+    ASSERT_EQ("syntax error at row 2 in expression 'myExpression'", expressionError("[{a1}]"));
+}
+
 // '/' is an operator: one per rule, at its top level, between two expressions
 TEST(ErrorTest, TrailingContextSyntaxErrors) {
     ASSERT_EQ("syntax error at row 4 in expression 'myExpression'", expressionError("a/b/c"));

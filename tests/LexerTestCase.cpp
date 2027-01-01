@@ -355,6 +355,39 @@ TEST(LexerDebugString, MacroIsAnAtomInAlternationAndConcatenation) {
     ASSERT_EQ(debugString("", "(a|b)y"), debugString("a|b", "{M}y"));
 }
 
+namespace
+{
+    using Macros = std::vector<std::pair<std::string, std::string>>;    // {name, expression}
+
+    // The debug string of a lexer with these macros and one rule.
+    std::string debugStringWithMacros(const Macros& macros, const std::string& expression)
+    {
+        NanoLexer::LexerGenerator generator("test");
+        for (const auto& [name, macro] : macros)
+            generator.addMacro(macro, name);
+        generator.addExpression(expression);
+        generator.generateLexer();
+        return generator.getDebugString();
+    }
+}
+
+// The name of a macro is an identifier: it may contain digits and start with '_'.
+TEST(LexerDebugString, MacroNameWithDigitOrLeadingUnderscore) {
+    const Macros macros{ { "Hex2", "[0-9a-f]x|y" }, { "_Hex", "[0-9]z" }, { "Pair", "{Hex2}:" } };
+    ASSERT_EQ(debugStringWithMacros({}, "a([0-9a-f]x|y)+"), debugStringWithMacros(macros, "a{Hex2}+"));
+    ASSERT_EQ(debugStringWithMacros({}, "a([0-9]z)+"), debugStringWithMacros(macros, "a{_Hex}+"));
+    ASSERT_EQ(debugStringWithMacros({}, "a(([0-9a-f]x|y):)b"), debugStringWithMacros(macros, "a{Pair}b"));           // in another macro
+    ASSERT_EQ(debugStringWithMacros({}, "(?i:([0-9a-f]x|y))"), debugStringWithMacros(macros, "(?i:{Hex2})"));
+}
+
+// Braces that start with a digit are a repetition, also after a macro whose name contains a digit.
+TEST(LexerDebugString, RepeatedMacroWhoseNameContainsADigit) {
+    const Macros macros{ { "M2", "a|b" } };
+    ASSERT_EQ(debugStringWithMacros({}, "(a|b)(a|b)"), debugStringWithMacros(macros, "{M2}{2}"));
+    ASSERT_EQ(debugStringWithMacros({}, "(a|b)(a|b)(a|b)*"), debugStringWithMacros(macros, "{M2}{2,}"));
+    ASSERT_EQ(debugStringWithMacros({}, "(a|b)(a|b)(a|b)?"), debugStringWithMacros(macros, "{M2}{2,3}"));
+}
+
 // The copies of a repeated expression are independent, even when it contains a '*'.
 TEST_F(LexerFixture, RepeatedStarIsTheSameAsItsExpandedForm) {
     ASSERT_EQ(generateDebugStr({ "a*ba*b" }), generateDebugStr({ "(a*b){2}" }));
