@@ -1,3 +1,7 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional permission for the generated lexers: see LICENSES/NanoLexer-exception.txt
+
 #pragma once
 
 #include <unordered_set>

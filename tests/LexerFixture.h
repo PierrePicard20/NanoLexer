@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #ifndef LEXER_FIXTURE_H
 #define LEXER_FIXTURE_H
 #include <gtest\gtest.h>

@@ -3,6 +3,10 @@
 //
 // Unicode version 18.0.0. Derived from the Unicode Character Database,
 // (c) Unicode, Inc., https://www.unicode.org/terms_of_use.html
+//
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-FileCopyrightText: 1991-2026 Unicode, Inc.
+// SPDX-License-Identifier: GPL-3.0-or-later AND Unicode-3.0
 
 #include "UnicodeData.h"
 

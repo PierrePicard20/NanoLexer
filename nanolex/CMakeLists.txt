@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+# SPDX-License-Identifier: GPL-3.0-or-later
+
 cmake_minimum_required (VERSION 3.8)
 
 project(nanolex)

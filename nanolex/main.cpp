@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // nanolex: generates a lexer from a description file (.nl).
 // usage: nanolex <file.nl> [-o <output directory>] [-l <language>] [-Werror]
 // -Werror: any warning fails the run (exit status 1) and no file is written.

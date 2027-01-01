@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "lexgen.h"
 
 // Rules on code points beyond U+00FF, for lexers over every string type (tests/CodePointTestCase.cpp,

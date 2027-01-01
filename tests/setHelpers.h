@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #pragma once
 
 // Helpers of the character-set algebra tests: build sets in a test's arena, and test the membership of a character

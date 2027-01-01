@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: MIT-0
+
 #include <NanoLexer.h>
 #include <iostream>
 

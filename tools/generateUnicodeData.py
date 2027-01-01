@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Generates NanoLexer/UnicodeData.cpp, the tables of the Unicode property classes (\\p{...}) and of the
 case-insensitive groups ((?i:...)), from the Unicode Character Database (UCD).
 
@@ -208,6 +210,10 @@ def write_source(version, model, sets, case_equivalents):
         "//",
         f"// Unicode version {version}. Derived from the Unicode Character Database,",
         "// (c) Unicode, Inc., https://www.unicode.org/terms_of_use.html",
+        "//",
+        "// SPDX-FileCopyrightText: 2021-2027 Pierre Picard",
+        "// SPDX-FileCopyrightText: 1991-2026 Unicode, Inc.",
+        "// SPDX-License-Identifier: GPL-3.0-or-later AND Unicode-3.0",
         "",
         '#include "UnicodeData.h"',
         "",

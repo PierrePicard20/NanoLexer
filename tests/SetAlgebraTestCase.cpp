@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 // Systematic check of the character-set algebra (NanoLexer/LexerTreeNode.h): every operation of every class, with
 // every class as the other operand, against a reference computed character by character.
 // .scratch/generator-errors/issues/10-set-algebra-operations-are-wrong.md

@@ -1,4 +1,7 @@
-﻿cmake_minimum_required (VERSION 4.3.1)
+﻿# SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+# SPDX-License-Identifier: GPL-3.0-or-later
+
+cmake_minimum_required (VERSION 4.3.1)
 
 option(USE_VCPKG "Use Vcpkg for dependencies" OFF)
 
@@ -23,6 +26,14 @@ endif()
 # Installation & packaging
 include(GNUInstallDirs)
 include(CMakePackageConfigHelpers)
+
+install(FILES LICENSE
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/NanoLexer
+)
+
+install(DIRECTORY LICENSES
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/NanoLexer
+)
 
 install(DIRECTORY include/
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}

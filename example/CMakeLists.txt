@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+# SPDX-License-Identifier: MIT-0
+
 cmake_minimum_required(VERSION 3.14)
 project(NanoLexerExample VERSION 1.0.0)
 

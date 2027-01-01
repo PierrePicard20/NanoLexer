@@ -1,3 +1,6 @@
+// SPDX-FileCopyrightText: 2021-2027 Pierre Picard
+// SPDX-License-Identifier: GPL-3.0-or-later
+
 #include "lexgen.h"
 
 // Verbatim expressions, each matching exactly its text, whatever it contains (tests/QuotedStringTestCase.cpp). The macro
