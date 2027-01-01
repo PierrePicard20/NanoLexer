@@ -10,7 +10,7 @@ case-insensitive groups ((?i:...)), from the Unicode Character Database (UCD).
 With --output FILE, writes FILE instead of NanoLexer/UnicodeData.cpp (to compare them).
 
 The output depends only on the Unicode version. For a new version, run it, review the diff, run the tests and change the
-version given in README.md.
+version given in README.md and docs/USER_DOCUMENTATION.md.
 """
 
 import argparse

@@ -10,7 +10,7 @@ In a group `(?i:r)`, two characters are equivalent when they have the same simpl
 
 ## Consequences
 
-- RL1.5 of UTS #18 is not claimed; the README says why.
+- RL1.5 of UTS #18 is not claimed; the [user documentation](../USER_DOCUMENTATION.md) says why.
 - An ASCII keyword has ASCII variants only, so lowercasing a match in ASCII is enough to look it up in a keyword table.
 - The equivalences are generated with the other Unicode tables (`tools/generateUnicodeData.py`), which apply the exception.
 - The closure is applied to each character and interval when it is parsed, before the unions, complements and set operations of its class: `(?i:[^a])` is `[^aA]`. The predefined classes and `\p{...}` are not closed. A macro therefore keeps two trees, one for its uses in a group.

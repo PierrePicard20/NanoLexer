@@ -32,7 +32,13 @@ All tests are compiled into one executable `tests` (registered with CTest as a s
 
 The build dir must be `<repo>/build` (or any dir exactly one level below the repo root): `NanoLexer.y` includes `../../NanoLexer/LexerTreeNode.h` relative to the generated parser in `<build>/NanoLexer/`.
 
-The `example/` directory is a standalone consumer project (`find_package(NanoLexer)`), built separately against an installed NanoLexer with `-DCMAKE_PREFIX_PATH=...`.
+The `example/` directory is a standalone consumer project (`find_package(NanoLexer)`), built separately against an installed NanoLexer with `-DCMAKE_PREFIX_PATH=...`: `arithmetic` (C++ API), `json`, `sql` and `javascript` (description files).
+
+## User documentation
+
+- `README.md`: requirements, installation, license and the exhaustive list of features, one line each with a link. No explanation of a feature there.
+- `docs/USER_DOCUMENTATION.md`: a guide to read in order (small `.nl` examples, no generated code), then a reference (exact rules). A new or changed feature is documented here, and listed in `README.md`. Each code block `lex` is a complete description file that `nanolex` accepts.
+- `example/`: complete programs.
 
 ## Architecture
 
