@@ -129,7 +129,7 @@ TEST(GetUngetTest, InTheUnknownActionWithSkipOneChar) {
 }
 
 #ifndef NDEBUG
-// In a pushed context, the generated code may already have read past the match: get() there fails an assert.
+// get() works on a whole lexeme, not on a match inside it: in a pushed-context action, it fails an assert.
 TEST(GetUngetTest, PushedContextActionFailsAnAssert) {
     ASSERT_DEATH(lexAll<NlGetPushLexer<std::string>>("<a12>"), "_nl_inOnMatch");
 }

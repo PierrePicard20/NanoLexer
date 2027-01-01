@@ -45,6 +45,7 @@ set (SRCS
 	HiddenRuleTestCase.cpp
 	PopRuleTestCase.cpp
 	PushedRollbackTestCase.cpp
+	PushedActionTestCase.cpp
 	MainRollbackTestCase.cpp
 	LocationsTestCase.cpp
 	)
@@ -165,6 +166,7 @@ set (NL_LEXERS
 	NlOctalClass
 	NlPopRule
 	NlPushedRollback
+	NlPushedActions
 	NlMainRollback
 	NlMainRollbackSkipOne
 	NlMainRollbackList

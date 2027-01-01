@@ -103,6 +103,12 @@ namespace RegularExpression
         // True if _nl_rollback goes back to a match of the rule (-1: none): any rule in a pushed context, a pushing rule in
         // the main one
         inline bool canRollbackTo(int idLex) const { return idLex >= 0 && (!isMainContext || isPush(idLex)); }
+        // The action of the rule, empty if none (-1: no rule)
+        inline std::string findAction(int idLex) const
+        {
+            auto iter = id2OnMatchCode.find(idLex);
+            return (iter != id2OnMatchCode.end()) ? iter->second : std::string();
+        }
         // null when the rule has no trailing context
         inline const GiveBack* findGiveBack(int idLex) const
         {

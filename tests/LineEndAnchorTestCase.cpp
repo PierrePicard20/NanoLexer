@@ -116,11 +116,10 @@ TEST(LineEndAnchorTest, PopRule) {
 }
 
 // A plain rule of a pushed context gives the '\n' back to the next match. At the end of the input, its action runs, then
-// the context fails as usual. (The action of "[a-z]+" sees the character that ended its match, as for any plain rule
-// without line end.)
+// the context fails as usual.
 TEST(LineEndAnchorTest, PlainRulesOfPushedContext) {
-    checkContexts("{a b\nc}", { {C::block_, "{a b\nc}"} }, "word:{a |other:{a |last:{a b|newline:{a b\n|word:{a b\nc}|");
-    checkContexts("{a b", { {C::unknown_, "{a b"} }, "word:{a |other:{a |last:{a b|");
+    checkContexts("{a b\nc}", { {C::block_, "{a b\nc}"} }, "word:{a|other:{a |last:{a b|newline:{a b\n|word:{a b\nc|");
+    checkContexts("{a b", { {C::unknown_, "{a b"} }, "word:{a|other:{a |last:{a b|");
     // only the anchor matches at the end of the input, while the other rule, the first one, wins before a '\n'
     checkContexts("{=x\n}", { {C::block_, "{=x\n}"} }, "with_newline:{=x\n|");
     checkContexts("{=x", { {C::unknown_, "{=x"} }, "anchor_after:{=x|");

@@ -236,7 +236,8 @@ namespace
         // Beginning of the current lexeme and its end, just after its last character, until the next call to lex(). At the
         // end of the input (eof_), both are the location after the last character.
         Location getBeginLocation() const { return _nl_beginLocation; }
-        // Not in a pushed-context action: the generated code may already have read the character after the match.
+        // Not in a pushed-context action: it reads the lexeme again from its beginning, which would take a quadratic time
+        // if called at each match of a long lexeme.
         // Not thread-safe, although const: two threads may not call it on one lexer at the same time.
         Location getEndLocation() const
         {

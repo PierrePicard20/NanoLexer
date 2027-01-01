@@ -15,7 +15,6 @@
     int noted = 1;          // end of the last one in the lexeme, which starts with one character pushing the context
 
     // Called by the actions: adds the text matched since the previous call. Enough for one pushed context per input.
-    // Beware: a match ended by the next character without rollback, as "1" in "(1a)", would show it: "digit(1a)".
     void note(const char* rule)
     {
         if (!matches.empty())

@@ -100,7 +100,7 @@ TEST(TrailingContextTest, PlainRulesOfPushedContext) {
 
 // The pushed context reads s; its failure or its success are the ones of the rule, as usual.
 TEST(TrailingContextTest, PushingRulesOfPushedContext) {
-    checkContexts("{@@cd>}}", { {C::block_, "{@@cd>}}"} }, "name:{@@cd>|end:{@@cd>|tag:{@@cd>|");
+    checkContexts("{@@cd>}}", { {C::block_, "{@@cd>}}"} }, "name:{@@cd|end:{@@cd>|tag:{@@cd>|");
     checkContexts("{c*==~-", { {C::unknown_, "{c*=="} , {C::unknown_, "~"}, {C::dashes_, "-"} }, "equal:{c*=|equals:{c*=|");
     checkContexts("{c*=abb}}", { {C::block_, "{c*=abb}}"} }, "equal:{c*=|equals:{c*=|a:{c*=a|b:{c*=ab|b:{c*=abb|");
 }
@@ -115,7 +115,7 @@ TEST(TrailingContextTest, PopRules) {
 
 // A pushing rule of the main context: the pushed context reads s.
 TEST(TrailingContextTest, PushingRulesOfMainContext) {
-    checkContexts("<<ab>c", { {C::tag_, "<<ab>"}, {C::word_, "c"} }, "name:<<ab>|end:<<ab>|");
+    checkContexts("<<ab>c", { {C::tag_, "<<ab>"}, {C::word_, "c"} }, "name:<<ab|end:<<ab>|");
     checkContexts(">==x", { {C::equals_, ">="}, {C::equal_, "="}, {C::word_, "x"} }, "equal:>=|");
     // the match of ">/=+" ends with the input
     checkContexts(">=", { {C::equals_, ">="} }, "equal:>=|");
@@ -154,7 +154,7 @@ TEST(TrailingContextTest, FailedPushRollsBackToALongerLexeme) {
 
 // Without a shorter lexeme, the failed push is unknown text as usual.
 TEST(TrailingContextTest, FailedPushWithoutLexeme) {
-    checkContexts("<a?", { {C::unknown_, "<a?"} }, "name:<a?|");
+    checkContexts("<a?", { {C::unknown_, "<a?"} }, "name:<a|");
 }
 
 // NlTrailingCrlf.nl: with the option lineEnds = CrLf, a "\r\n" counts one character in the lengths and is given back, or

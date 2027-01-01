@@ -75,7 +75,7 @@ TEST(LineStartAnchorTest, AfterALineEndGivenBack) {
 TEST(LineStartAnchorTest, CrLfLineEnd) {
     ASSERT_EQ((Lexemes<Main>{ {L::last_, "+a"}, {L::new_line_, "\r\n"}, {L::directive_, "#b"} }), lexAll<Main>("+a\r\n#b", true));
     ASSERT_EQ((Lexemes<Main>{ {L::unknown_, "\r"}, {L::text_, "#b"} }), lexAll<Main>("\r#b", true));   // a lone '\r' is no line end
-    checkContexts("/*\r\n*a\r\n.", { {C::comment_, "/*\r\n*a\r\n."} }, "star:/*\r\n*a|dot:/*\r\n*a\r\n.|", true);
+    checkContexts("/*\r\n*a\r\n.", { {C::comment_, "/*\r\n*a\r\n."} }, "star:/*\r\n*|dot:/*\r\n*a\r\n.|", true);
 }
 
 // Only rules ^r: nothing matches in the middle of a line. This is unknown text, not the end of the input.
@@ -107,8 +107,8 @@ TEST(LineStartAnchorTest, BackToTheInitialStateInsideAMatch) {
 }
 
 TEST(LineStartAnchorTest, PushedContext) {
-    // the text that opened the context is not a line end (the action of "^\*" sees the character that ended its match)
-    checkContexts("/**a*\n**b\n.", { {C::comment_, "/**a*\n**b\n."} }, "star:/**a*\n**|dot:/**a*\n**b\n.|");
+    // the text that opened the context is not a line end
+    checkContexts("/**a*\n**b\n.", { {C::comment_, "/**a*\n**b\n."} }, "star:/**a*\n*|dot:/**a*\n**b\n.|");
     checkContexts("/*.*/a", { {C::comment_, "/*.*/"}, {C::word_, "a"} }, "");
     // "[a-z]+" ends on the '\n' or on '!', read again by the next match
     checkContexts("/*a!\n!\n==b=c\n.", { {C::comment_, "/*a!\n!\n==b=c\n."} }, "bang_line:/*a!\n!|heading:/*a!\n!\n==|dot:/*a!\n!\n==b=c\n.|");
@@ -119,7 +119,7 @@ TEST(LineStartAnchorTest, PushedContext) {
 
 // "^a/b+" keeps 'a' from the beginning of its match
 TEST(LineStartAnchorTest, PushedContextWithKeptLength) {
-    checkContexts("{ab\nabb\nc}", { {C::keep_, "{ab\nabb\nc}"} }, "letters:{ab\n|a:{ab\na|letters:{ab\nabb\n|letters:{ab\nabb\nc}|");
+    checkContexts("{ab\nabb\nc}", { {C::keep_, "{ab\nabb\nc}"} }, "letters:{ab|a:{ab\na|letters:{ab\nabb|letters:{ab\nabb\nc|");
 }
 
 TEST(LineStartAnchorTest, OnlyAnchoredRulesInPushedContext) {
@@ -146,6 +146,6 @@ TEST(NullableRuleTest, MatchesAtLeastOneCharacter) {
 }
 
 TEST(NullableRuleTest, PushedContext) {
-    checkContexts("(xx)", { {C::star_, "(xx)"} }, "x:(xx)|");
+    checkContexts("(xx)", { {C::star_, "(xx)"} }, "x:(xx|");
     checkContexts("()", { {C::star_, "()"} }, "");
 }

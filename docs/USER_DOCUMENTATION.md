@@ -391,7 +391,7 @@ To run code when a context fails, for example to remember the reason, write a `<
 The rules of a pushed context may have actions, to update the `%state` data: count the lines, remember that an escape was seen. They run as soon as their rule matches, and have some limits:
 
 - they cannot return a value from `lex()`: `nanolex` warns about a `return`;
-- `getMatchString()` starts at the beginning of the **whole lexeme**, not of the match of the rule, and may already include the character after the match. Do not use it to collect pieces of text: decode the whole lexeme in the action of the pushing rule, or in your program, as the [JSON example](../example/json) does.
+- `getMatchString()` starts at the beginning of the **whole lexeme**, not of the match of the rule, and ends at the end of this match (for a pushing rule, at the end of the context it pushed). In the string `"ab\n"`, the action of a rule `\\.` sees `"ab\n`. `getMatchLength()` is its length;
 - the functions of the next chapter are not available there.
 
 ## 6. Adjusting a lexeme from an action

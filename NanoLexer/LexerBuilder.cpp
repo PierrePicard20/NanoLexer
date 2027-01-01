@@ -342,8 +342,7 @@ namespace RegularExpression
         auto iterCtx = ctx.pushCtx.find(idLex);
         auto mustPush = iterCtx != ctx.pushCtx.end();
         auto mustReturn = ctx.isPop(idLex);
-        auto iterOnMatch = ctx.id2OnMatchCode.find(idLex);
-        std::string onMatch = (iterOnMatch != ctx.id2OnMatchCode.end()) ? iterOnMatch->second : "";
+        auto onMatch = ctx.findAction(idLex);
         // a rule r/s first gives s back: the action, the push and the pop see r as the end of the match. The block makes
         // a single statement of it all
         auto giveBack = atEnd ? nullptr : ctx.findGiveBack(idLex);
@@ -509,13 +508,12 @@ namespace RegularExpression
         // What a complete match does in a pushed context, or for a pushing rule, is written once (in a pushed context, an
         // action may declare a label). The end of the input and a rollback go to it, at _nl_stateN_matched, with nothing to
         // give back: in a pushed context, _nl_c is then eof
-        auto iterOnMatch = ctx.id2OnMatchCode.find(getIdLexAccepted());
-        std::string onMatch = (iterOnMatch != ctx.id2OnMatchCode.end()) ? iterOnMatch->second : "";
+        auto hasAction = !ctx.findAction(getIdLexAccepted()).empty();
         auto isPlain = !ctx.isMainContext && getIdLexAccepted() >= 0 && !isPush && !ctx.isPop(getIdLexAccepted());
         INDENT; if (declareC) scode << "int ";
         auto hasEnd = getIdLexAtEnd() >= 0;
         // a plain rule without action has nothing to do at the end of the input: the next match would fail there
-        auto hasNothingToDo = isPlain && onMatch.empty();
+        auto hasNothingToDo = isPlain && !hasAction;
         auto acceptsInPushedContext = !ctx.isMainContext && getIdLexAccepted() >= 0;
         // in a main context with a rollback, the push is tried at the end of the input too: it is the last complete match
         auto pushesAtEnd = ctx.isMainContext && isPush && ctx.withRollback();
@@ -612,9 +610,10 @@ namespace RegularExpression
             INDENT; printAction(ctx, scode, getIdLexAccepted(), false);
             scode << std::endl;
         }
-        else if ((getIdLexAccepted() >= 0) && (isPush || ctx.isPop(getIdLexAccepted())))
+        else if ((getIdLexAccepted() >= 0) && (isPush || ctx.isPop(getIdLexAccepted()) || (isPlain && hasAction)))
         {
-            // c is not part of the match: it is given back, to the pushed context or to what follows the pop
+            // c is not part of the match: it is given back, to the pushed context, to what follows the pop or to the next
+            // match. The action does not see it
             INDENT; scode << "_nl_unget(); ";
             if (withMatchedLabel)
             {
@@ -632,25 +631,14 @@ namespace RegularExpression
         }
         else if (isPlain && ctx.withStartCode())
         {
-            // c starts the next match, at its position: it is given back, after the action which still sees it
+            // c starts the next match, at its position: it is given back
             printMatchedLabel();
-            INDENT; scode << "{" << onMatch << (withMatchedLabel ? "if (_nl_c!=_nl_eofValue) " : "") << "_nl_unget(); goto _nl_state0;}" << std::endl;
+            INDENT; scode << "{" << (withMatchedLabel ? "if (_nl_c!=_nl_eofValue) " : "") << "_nl_unget(); goto _nl_state0;}" << std::endl;
         }
         else if (isPlain)
         {
-            auto next = (GetId() == 0) ? "goto _nl_state0;" : "goto _nl_state0_noread;";
-            printMatchedLabel();
-            INDENT;
-            if (onMatch.empty())
-                scode << next << std::endl;
-            else
-            {
-                scode << "{" << onMatch;
-                // no character to start the next match with
-                if (matchedAtEnd)
-                    scode << "if (_nl_c==_nl_eofValue) " << ctx.failure() << " ";
-                scode << next << "}" << std::endl;
-            }
+            // without action, c starts the next match without being read again
+            INDENT; scode << ((GetId() == 0) ? "goto _nl_state0;" : "goto _nl_state0_noread;") << std::endl;
         }
         else if (!ctx.isMainContext || rollsBack)
         {
@@ -1102,7 +1090,7 @@ namespace RegularExpression
         ctx.afterMatch = findStatesAfterMatch(ctx);
         // Labels of state 0 targeted by the code of a sub context: state0 after a match that does not pop (the next match
         // starts with the next character), state0_noread when the character just read does not continue the match of an
-        // accepting state and starts the next match.
+        // accepting state, whose rule has no action, and starts the next match.
         if (!isMainContext)
         {
             for (const auto& state : getStates())
@@ -1111,8 +1099,9 @@ namespace RegularExpression
                 if ((idLex >= 0) && state->getTransitions().size() && !ctx.isPop(idLex))
                 {
                     // a pushing rule gives the character back and the pushed context reads it: state0 follows the push.
-                    // So does a rule r/s, and any rule when code runs at the start of the next match
-                    auto givesBack = ctx.isPush(idLex) || ctx.withStartCode() || ctx.findGiveBack(idLex);
+                    // So does a rule r/s, a rule with an action, which must not see this character, and any rule when code
+                    // runs at the start of the next match
+                    auto givesBack = ctx.isPush(idLex) || ctx.withStartCode() || ctx.findGiveBack(idLex) || !ctx.findAction(idLex).empty();
                     (state->GetId() == 0 || givesBack ? ctx.withState0 : ctx.withNoread) = true;
                 }
                 // a plain or pushing rule r$ at the end of the input: the next match finds nothing to read

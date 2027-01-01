@@ -295,8 +295,8 @@ namespace NanoLexer
             // it), or returns eof at the end of the input, without moving. A character may cover several positions: a
             // UTF-8 sequence, a UTF-16 surrogate pair, or "\r\n" with the line end CrLf. A line end of the option
             // lineEnds is read as '\n'.
-            // Only in a main-context action, as less(): the generated code of a pushed context may already have read
-            // the character after its match.
+            // Only in a main-context action, as less(): these functions change a whole lexeme, not a match of a pushed
+            // context inside it.
             int get()
             {
                 assert(_nl_lexer->_nl_inOnMatch);   // in a main-context action

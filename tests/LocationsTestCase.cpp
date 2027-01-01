@@ -559,7 +559,7 @@ TEST(LocationsTest, AgreesWithTheReferenceInUtf16) {
 #ifndef NDEBUG
 // ---- Asserts
 
-// In a pushed-context action, the generated code may already have read the character after the match.
+// getEndLocation() reads the lexeme again from its beginning: too slow for the action of each match of a long lexeme.
 TEST(LocationsTest, EndLocationInAPushedContextActionFailsAnAssert) {
     std::string text = "(a)";
     NlLocationPushedEndLexer<std::string> lexer(text);
